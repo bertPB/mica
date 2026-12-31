@@ -1,0 +1,41 @@
+/*
+ * The plate under the one chosen out of several. It slides to the next choice
+ * (`lib/plate.ts`), under the words of whatever it passes, so what holds the choices keeps
+ * its own layers.
+ */
+@layer components {
+  .segmented-control,
+  .model-menu__effort,
+  .model-sheet__seg,
+  .panel-rail,
+  .settings-nav__groups,
+  .chat-sidebar__list {
+    isolation: isolate;
+  }
+
+  .segmented-control__cell,
+  .model-menu__stop,
+  .model-sheet__seg > button,
+  .panel-rail__cell,
+  .settings-nav__row,
+  .chat-sidebar__session-row {
+    position: relative;
+  }
+
+  :is(
+    .segmented-control__cell[data-selected="true"],
+    .model-menu__stop[aria-checked="true"],
+    .model-sheet__seg > button[aria-checked="true"],
+    .panel-rail__cell[aria-pressed="true"],
+    .settings-nav__row[aria-current="true"],
+    .chat-sidebar__session-row--selected
+  )::before {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--plate, var(--surface));
+    box-shadow: var(--shadow-chip);
+    content: "";
+  }
+}

@@ -1,0 +1,125 @@
+/* The terminal pane: quiet chips for the session's terminals, the screen in a well under them. */
+
+@layer components {
+  .terminal-panel__tabs {
+    display: flex;
+    min-width: 0;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    padding: 0 12px 4px 10px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .terminal-panel__tab {
+    display: inline-flex;
+    height: 28px;
+    flex: none;
+    align-items: center;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1 var(--font-chrome);
+    white-space: nowrap;
+    transition:
+      background-color var(--motion-fast) var(--ease-enter),
+      color var(--motion-fast) var(--ease-enter);
+  }
+
+  .terminal-panel__tab:hover {
+    background: var(--select-ground);
+    color: var(--ink);
+  }
+
+  .terminal-panel__tab[data-selected="true"] {
+    background: var(--surface);
+    box-shadow: var(--shadow-chip);
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  .terminal-panel__tab-button,
+  .terminal-panel__tab-close {
+    display: inline-flex;
+    height: 100%;
+    align-items: center;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+  }
+
+  .terminal-panel__tab-button {
+    gap: 6px;
+    padding: 0 10px;
+  }
+
+  .terminal-panel__tab[data-selected="true"] .terminal-panel__tab-button {
+    padding-inline-end: 4px;
+  }
+
+  .terminal-panel__tab-exit {
+    color: var(--text-muted);
+    font-weight: 400;
+  }
+
+  .terminal-panel__tab-exit[data-failed="true"] {
+    color: var(--failure-readable);
+  }
+
+  .terminal-panel__tab-close {
+    padding: 0 8px 0 2px;
+    color: var(--text-muted);
+  }
+
+  .terminal-panel__tab-close:hover:not(:disabled) {
+    color: var(--ink);
+  }
+
+  .terminal-panel__tab-close > svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  .terminal-panel__new {
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-sm);
+  }
+
+  .terminal-panel__error {
+    flex: none;
+    margin: 0;
+    padding: 0 20px 8px;
+    color: var(--rust-readable);
+    font: 400 var(--type-small) / 1.45 var(--font-chrome);
+  }
+
+  .terminal-panel__body {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+    padding: 10px 12px;
+    cursor: text;
+  }
+
+  /* xterm owns the font: it measures cells from its own options, so a CSS override here
+     would disagree with that measurement and overlap the rows. */
+  .terminal-panel__body .xterm {
+    width: 100%;
+    height: 100%;
+    color: var(--ink);
+  }
+
+  .terminal-panel__body .xterm-viewport {
+    background: var(--well);
+  }
+
+  .terminal-panel__body .xterm-screen {
+    width: 100%;
+  }
+
+  .terminal-panel__body .xterm-helper-textarea {
+    opacity: 0;
+  }
+}

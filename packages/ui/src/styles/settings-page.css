@@ -1,0 +1,328 @@
+/*
+ * Settings around its cards: the frame transition, the nav in the sidebar column, the
+ * page in the sheet, and the full-window sheet a narrow window opens instead.
+ */
+@layer components {
+  .frame-session-sidebar,
+  .frame-settings-pane,
+  .frame-settings-rail {
+    display: contents;
+  }
+  .frame-settings-card {
+    position: relative;
+  }
+  .frame-transcript {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    transition:
+      opacity var(--motion-pane) var(--ease-spring),
+      transform var(--motion-pane) var(--ease-spring);
+  }
+  .chat-shell--settings .frame-transcript {
+    opacity: 0;
+    transform: translateX(-20px);
+    transition-duration: var(--motion-leave), var(--motion-pane);
+  }
+
+  @media (min-width: 761px) {
+    .chat-shell {
+      position: relative;
+    }
+    /* The mark stays put; the nav takes the place of what is under it. */
+    .frame-session-sidebar > .chat-shell__sidebar > :not(.chat-sidebar__brand) {
+      transition:
+        opacity var(--motion-pane) var(--ease-spring),
+        transform var(--motion-pane) var(--ease-spring);
+    }
+    .chat-shell--settings
+      .frame-session-sidebar
+      > .chat-shell__sidebar
+      > :not(.chat-sidebar__brand) {
+      opacity: 0;
+      transform: translateX(-40px);
+      transition-duration: var(--motion-leave), var(--motion-pane);
+    }
+    .connection-menu {
+      transition: opacity var(--motion-leave) var(--ease-enter);
+    }
+    .chat-shell--settings .connection-menu {
+      opacity: 0;
+    }
+    .frame-settings-rail > .panel-rail {
+      transition:
+        width var(--motion-pane) var(--ease-spring),
+        padding var(--motion-pane) var(--ease-spring),
+        opacity var(--motion-pane) var(--ease-spring);
+    }
+    .chat-shell--settings .frame-settings-rail > .panel-rail {
+      width: 0;
+      padding-inline: 0;
+      opacity: 0;
+      overflow: hidden;
+    }
+    .chat-shell--settings .chat-shell__pane-handle {
+      display: none;
+    }
+  }
+
+  /* A window narrowed while Settings is open keeps the frame until Settings closes. */
+  @media (max-width: 760px) {
+    .chat-shell--settings {
+      padding-left: var(--sidebar-width, 280px);
+    }
+    .chat-shell--settings .chat-shell__pane,
+    .chat-shell--settings .chat-shell__pane-handle {
+      display: none;
+    }
+  }
+
+  .frame-settings-nav-host,
+  .frame-settings-page-host {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .frame-settings-nav-host {
+    width: var(--sidebar-width, 280px);
+    overflow: hidden;
+    padding-top: 60px;
+  }
+
+  .chat-shell-frame--desktop .frame-settings-nav-host {
+    padding-top: 4px;
+  }
+
+  /* The nav sits on the ground, in the sidebar's place, so its rows are the sidebar's rows. */
+  .settings-nav {
+    display: flex;
+    height: 100%;
+    flex-direction: column;
+    padding: 0 14px;
+    pointer-events: auto;
+  }
+
+  .settings-nav__row {
+    display: flex;
+    width: 100%;
+    height: 34px;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+    border: 0;
+    border-radius: var(--radius);
+    padding: 0 10px;
+    background: transparent;
+    color: var(--text-secondary);
+    font: 400 var(--type-body) / 1.2 var(--font-chrome);
+    text-align: left;
+  }
+
+  .settings-nav__row:hover,
+  .settings-nav__search:focus-within {
+    background: var(--ground-2);
+    color: var(--ink);
+  }
+
+  .settings-nav__row[aria-current="true"] {
+    background: transparent;
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  .settings-nav__row > svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+  }
+
+  .settings-nav__search {
+    cursor: text;
+  }
+
+  .settings-nav__search > input {
+    min-width: 0;
+    flex: 1;
+    border: 0;
+    padding: 0;
+    background: none;
+    color: var(--ink);
+    caret-color: var(--live);
+    font: inherit;
+    outline: 0;
+  }
+
+  .settings-nav__search > input::placeholder {
+    color: var(--text-secondary);
+    opacity: 1;
+  }
+
+  .settings-nav__search:focus-within > input::placeholder {
+    color: var(--text-quiet);
+  }
+
+  .settings-page .settings-scope {
+    margin-right: 6px;
+  }
+
+  .settings-sheet .settings-scope {
+    display: grid;
+    width: auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .settings-scope .segmented-control__cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .settings-scope .segmented-control__cell > span {
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .settings-scope .segmented-control__cell > svg {
+    flex: none;
+  }
+
+  .settings-nav__groups {
+    min-height: 0;
+    flex: 1;
+    overflow-y: auto;
+    margin-inline: -2px;
+    padding: 14px 2px 8px;
+    scrollbar-width: none;
+  }
+
+  .settings-nav__sections {
+    overflow: hidden;
+  }
+
+  .settings-nav__sections > :first-child {
+    margin-top: 4px;
+  }
+
+  .settings-nav__sections > :last-child {
+    margin-bottom: 8px;
+  }
+
+  .settings-nav__section {
+    display: flex;
+    width: 100%;
+    height: 30px;
+    align-items: center;
+    border: 0;
+    border-radius: var(--radius);
+    padding: 0 10px 0 22px;
+    background: transparent;
+    color: var(--text-muted);
+    font: 400 var(--type-body) / 1.2 var(--font-chrome);
+    text-align: left;
+  }
+
+  .settings-nav__section:hover {
+    background: var(--ground-2);
+    color: var(--ink);
+  }
+
+  .settings-nav__section[aria-current="true"] {
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  .settings-page {
+    display: flex;
+    height: 100%;
+    flex-direction: column;
+    background: var(--panel);
+    pointer-events: auto;
+  }
+
+  .settings-page__scroll {
+    position: relative;
+    min-height: 0;
+    flex: 1;
+    overflow: auto;
+    scrollbar-color: var(--rule-input) transparent;
+    scrollbar-width: thin;
+  }
+
+  /* The cards are 760px at most; the side padding is the gap to the sheet's edge. */
+  .settings-page__inner {
+    max-width: 808px;
+    margin-inline: auto;
+    padding: 6px 24px 120px;
+  }
+
+  .settings-sheet {
+    position: fixed;
+    z-index: 900;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    padding-top: env(safe-area-inset-top);
+    background: var(--panel);
+    color: var(--ink);
+  }
+
+  /* The way back is the strip's arrow at any width, not only where panes fill the window. */
+  .settings-sheet .chat-pane__close {
+    display: inline-grid;
+    place-items: center;
+  }
+
+  .settings-sheet__tools {
+    display: grid;
+    flex: none;
+    gap: 10px;
+    padding: 2px 12px 10px;
+  }
+
+  .settings-sheet__groups {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    margin-inline: -12px;
+    padding-inline: 12px;
+    scroll-padding-inline: 12px;
+    scrollbar-width: none;
+  }
+
+  .settings-sheet__group {
+    height: 36px;
+    flex: none;
+    border: 0;
+    border-radius: var(--radius);
+    padding: 0 12px;
+    background: transparent;
+    color: var(--text-secondary);
+    font: 400 var(--type-body) / 1 var(--font-chrome);
+    white-space: nowrap;
+  }
+
+  .settings-sheet__group[aria-current="true"] {
+    background: var(--surface);
+    box-shadow: var(--shadow-chip);
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  .settings-sheet .settings-page__inner {
+    padding: 4px 12px calc(40px + env(safe-area-inset-bottom));
+  }
+
+  @media (max-width: 760px) {
+    .settings-sheet__tools .field {
+      height: 44px;
+    }
+
+    .settings-sheet__group,
+    .settings-sheet .settings-scope .segmented-control__cell {
+      height: 40px;
+    }
+  }
+}

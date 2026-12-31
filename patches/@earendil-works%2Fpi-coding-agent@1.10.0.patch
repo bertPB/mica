@@ -1,0 +1,559 @@
+diff --git a/dist/core/agent-session-services.d.ts b/dist/core/agent-session-services.d.ts
+index 0b1c83f9dfff269fe5ef49f1c5540acfd9484e8d..d569cb6e304e5db62abfdfca7a2cf3261f1cd422 100644
+--- a/dist/core/agent-session-services.d.ts
++++ b/dist/core/agent-session-services.d.ts
+@@ -54,6 +54,8 @@ export interface CreateAgentSessionFromServicesOptions {
+     excludeTools?: CreateAgentSessionOptions["excludeTools"];
+     noTools?: CreateAgentSessionOptions["noTools"];
+     customTools?: ToolDefinition[];
++    toolGate?: CreateAgentSessionOptions["toolGate"];
++    requestGate?: CreateAgentSessionOptions["requestGate"];
+ }
+ /**
+  * Coherent cwd-bound runtime services for one effective session cwd.
+diff --git a/dist/core/agent-session-services.js b/dist/core/agent-session-services.js
+index 266e27ed6cec7fb708848f4d4970822cd86d5487..2c58d34dcd201174601c2e2f9d1ee692888c67e5 100644
+--- a/dist/core/agent-session-services.js
++++ b/dist/core/agent-session-services.js
+@@ -147,6 +147,8 @@ export async function createAgentSessionFromServices(options) {
+         excludeTools: options.excludeTools,
+         noTools: options.noTools,
+         customTools: options.customTools,
++        toolGate: options.toolGate,
++        requestGate: options.requestGate,
+         sessionStartEvent: options.sessionStartEvent,
+     });
+ }
+diff --git a/dist/core/agent-session.d.ts b/dist/core/agent-session.d.ts
+index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..07be20a472bf35cc791b00d1aeeec00bf38b67da 100644
+--- a/dist/core/agent-session.d.ts
++++ b/dist/core/agent-session.d.ts
+@@ -125,6 +125,7 @@ export interface AgentSessionConfig {
+     resourceLoader: ResourceLoader;
+     /** SDK custom tools registered outside extensions */
+     customTools?: ToolDefinition[];
++    toolGate?: (call: { toolName: string; input: unknown; toolCallId: string }) => void | Promise<void>;
+     /** Canonical model/auth runtime used by coding-agent internals. */
+     modelRuntime: ModelRuntime;
+     /** Keeps the prompt cache entry of the last session request warm. */
+diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
+index 38d008107175bdd3b508b9972bd4117fc0434f2d..8a25b92192ed8e1ecf1d78cafcdb0d65a93cb1ec 100644
+--- a/dist/core/agent-session.js
++++ b/dist/core/agent-session.js
+@@ -25,7 +25,7 @@ import { normalizeToolResultImages } from "../utils/tool-result-images.js";
+ import { formatNoApiKeyFoundMessage, formatNoModelSelectedMessage } from "./auth-guidance.js";
+ import { executeBashWithOperations } from "./bash-executor.js";
+ import { generateBugReportSummary } from "./bug-report.js";
+-import { calculateContextTokens, collectEntriesForBranchSummary, compact, estimateContextTokens, estimateProjectedContextTokens, estimateTokens, generateBranchSummary, prepareCompaction, shouldCompact, } from "./compaction/index.js";
++import { calculateContextTokens, collectEntriesForBranchSummary, compact, estimateContextTokens, estimateProjectedContextTokens, estimateTokens, generateBranchSummary, prepareCompaction, shouldCompact, compactionLimit, } from "./compaction/index.js";
+ import { DEFAULT_THINKING_LEVEL, THINKING_LEVEL_OPTIONS } from "./defaults.js";
+ import { exportSessionToHtml } from "./export-html/index.js";
+ import { createToolHtmlRenderer } from "./export-html/tool-renderer.js";
+@@ -223,6 +223,7 @@ export class AgentSession {
+         this._scopedModels = config.scopedModels ?? [];
+         this._resourceLoader = config.resourceLoader;
+         this._customTools = config.customTools ?? [];
++        this._toolGate = config.toolGate;
+         this._cwd = config.cwd;
+         this._modelRuntime = config.modelRuntime;
+         this._cacheWarmer = config.cacheWarmer;
+@@ -396,6 +397,7 @@ export class AgentSession {
+     }
+     /** `tool_call` handlers. `parentToolCallId` is set for calls another tool made. */
+     async _beforeToolCall({ toolCall, args }, parentToolCallId) {
++        await this._toolGate?.({ toolName: toolCall.name, input: args, toolCallId: toolCall.id });
+         const runner = this._extensionRunner;
+         if (!runner.hasHandlers("tool_call")) {
+             return undefined;
+@@ -844,6 +846,9 @@ export class AgentSession {
+             }
+             if (entryId)
+                 this._entryIdsByMessage.set(event.message, entryId);
++            if (entryId && event.message.role === "assistant") {
++                this._emit({ type: "entry_appended", entry: this.sessionManager.getEntry(entryId) });
++            }
+             // Other message types (bashExecution, compactionSummary, branchSummary) are persisted elsewhere
+             if (event.message.role === "assistant") {
+                 const assistantMsg = event.message;
+@@ -2362,7 +2367,18 @@ export class AgentSession {
+     async _runDefaultCompaction(preparation, model, customInstructions, signal, reason) {
+         // Resolve the request only when Pi summarizes itself: routing may call models or fail.
+         const request = await this._getSummarizationRequestAuth(model, signal);
+-        return compact(preparation, request.model, request.apiKey, request.headers, customInstructions, signal, request.thinkingLevel, this.agent.streamFunction, request.env, this.settingsManager.getRetrySettings(), this._summarizationRetryCallbacks({ source: "compaction", reason }), undefined);
++        const usageRequestIds = [];
++        const callbacks = {
++            ...this._summarizationRetryCallbacks({ source: "compaction", reason }),
++            onResponse: (response, model) => {
++                const failed = response.stopReason === "error" || response.stopReason === "aborted" || response.stopReason === "length";
++                const entry = this.sessionManager.appendUsage(failed ? "compaction_failed" : "compaction", response.provider ?? model.provider, response.responseModel ?? response.model ?? model.id, response.usage);
++                usageRequestIds.push(entry.id);
++                this._emit({ type: "entry_appended", entry });
++            },
++        };
++        const result = await compact(preparation, request.model, request.apiKey, request.headers, customInstructions, signal, request.thinkingLevel, this.agent.streamFunction, request.env, this.settingsManager.getRetrySettings(), callbacks, undefined);
++        return { ...result, details: { ...result.details, usageRequestIds } };
+     }
+     _clearManualCompactionState() {
+         this._compactionAbortController = undefined;
+@@ -2450,7 +2466,8 @@ export class AgentSession {
+             if (this._compactionAbortController.signal.aborted) {
+                 throw new Error("Compaction cancelled");
+             }
+-            this.sessionManager.appendCompaction(summary, firstKeptEntryId, tokensBefore, details, fromExtension, usage);
++            const compactionId = this.sessionManager.appendCompaction(summary, firstKeptEntryId, tokensBefore, details, fromExtension, usage);
++            this._emit({ type: "entry_appended", entry: this.sessionManager.getEntry(compactionId) });
+             const newEntries = this.sessionManager.getEntries();
+             this._refreshFinalizedContext();
+             const estimatedTokensAfter = estimateMessagesTokens(this.sessionManager.buildSessionProjection().messages);
+@@ -2739,7 +2756,8 @@ export class AgentSession {
+                 details = compactResult.details;
+             }
+             abortController.signal.throwIfAborted();
+-            this.sessionManager.appendCompaction(summary, firstKeptEntryId, tokensBefore, details, fromExtension, usage);
++            const compactionId = this.sessionManager.appendCompaction(summary, firstKeptEntryId, tokensBefore, details, fromExtension, usage);
++            this._emit({ type: "entry_appended", entry: this.sessionManager.getEntry(compactionId) });
+             const newEntries = this.sessionManager.getEntries();
+             this._refreshFinalizedContext();
+             const estimatedTokensAfter = estimateMessagesTokens(this.sessionManager.buildSessionProjection().messages);
+@@ -3609,7 +3627,7 @@ export class AgentSession {
+             if (entry.type === "usage") {
+                 addUsageToTotals(usageTotals, entry.usage);
+             }
+-            else if ((entry.type === "branch_summary" || entry.type === "compaction") && entry.usage) {
++            else if ((entry.type === "branch_summary" || entry.type === "compaction") && entry.usage && !Array.isArray(entry.details?.usageRequestIds)) {
+                 addUsageToTotals(usageTotals, entry.usage);
+             }
+             if (entry.type !== "message")
+@@ -3657,9 +3675,13 @@ export class AgentSession {
+         const model = this._limitsModel();
+         if (!model)
+             return undefined;
+-        const contextWindow = model.contextWindow ?? 0;
+-        if (contextWindow <= 0)
++        const modelWindow = model.contextWindow ?? 0;
++        if (modelWindow <= 0)
+             return undefined;
++        // mica: usage is measured against the size the conversation is compacted at.
++        // A window smaller than the reserve leaves no such size, so it stands for itself.
++        const limit = compactionLimit(modelWindow, this.settingsManager.getCompactionSettings(this.model));
++        const contextWindow = limit > 0 ? limit : modelWindow;
+         // After compaction, the last assistant usage reflects pre-compaction context size.
+         // We can only trust usage from an assistant that responded after the latest compaction.
+         // If no such assistant exists, context token count is unknown until the next LLM response.
+diff --git a/dist/core/cache-warmer.js b/dist/core/cache-warmer.js
+index 9312abf8fd01fb48b00f1481077da0955819323e..93d2a4e5d7cfc16f5ba7936cd282a80fc4517001 100644
+--- a/dist/core/cache-warmer.js
++++ b/dist/core/cache-warmer.js
+@@ -15,6 +15,8 @@ function lastPromptTokens(entries) {
+  * one-token output cap before the entry expires. `start` replaces any
+  * previous run; warm requests never extend the fixed safety windows.
+  */
++import { gatedProviderStream } from "../mica-request-gate.js";
++import { estimateTokens } from "./compaction/compaction.js";
+ export class CacheWarmer {
+     run;
+     inactive;
+@@ -179,15 +181,23 @@ export class CacheWarmer {
+         }
+         run.extensionOverride = extensionOverride;
+         try {
+-            const message = await this.models
+-                .streamSimple(run.model, run.context, getCacheWarmingRequestOptions(run.options, run.controller.signal))
++            const message = await (await gatedProviderStream(this.requestGate, {
++                provider: run.model.provider,
++                modelId: run.model.id,
++                model: run.model,
++                estimatedInputTokens: Math.ceil((run.context.systemPrompt?.length ?? 0) / 4) + run.context.messages.reduce((sum, message) => sum + estimateTokens(message), 0) + Math.ceil(JSON.stringify(run.context.tools ?? []).length / 4),
++                kind: "warming",
++                sessionId: this.sessionManager.getSessionId(),
++                signal: run.controller.signal,
++                maxOutputTokens: 1,
++            }, (signal) => this.models.streamSimple(run.model, run.context, getCacheWarmingRequestOptions(run.options, signal))))
+                 .result();
+-            if (!this.validateRun(run))
++            const failed = message.stopReason === "error" || message.stopReason === "aborted";
++            const current = this.validateRun(run);
++            const entry = this.sessionManager.appendUsage(failed ? "cache_warm_failed" : "cache_warm", message.provider, message.responseModel ?? message.model, message.usage, !current ? "stale prefix" : extensionOverride ? "extension override" : undefined);
++            this.onWarmed?.(entry);
++            if (!current)
+                 return;
+-            if (message.stopReason !== "error" && message.stopReason !== "aborted") {
+-                const entry = this.sessionManager.appendUsage("cache_warm", message.provider, message.responseModel ?? message.model, message.usage, extensionOverride ? "extension override" : undefined);
+-                this.onWarmed?.(entry);
+-            }
+         }
+         catch {
+             // Cache warming is best-effort and must not affect the active agent run.
+diff --git a/dist/core/compaction/compaction.d.ts b/dist/core/compaction/compaction.d.ts
+index 4c2a2703b8573db5ea1975276fef5bdea5a4990a..6de32ac976d65d233d2347de134dc0fc97a94491 100644
+--- a/dist/core/compaction/compaction.d.ts
++++ b/dist/core/compaction/compaction.d.ts
+@@ -29,6 +29,10 @@ export interface CompactionSettings {
+     enabled: boolean;
+     reserveTokens: number;
+     keepRecentTokens: number;
++    /** mica: compact above this many tokens. 0 is no limit. */
++    thresholdTokens?: number;
++    /** mica: compact above this percent of the window. 0 is no limit. */
++    thresholdPercent?: number;
+ }
+ export declare const DEFAULT_COMPACTION_SETTINGS: CompactionSettings;
+ /**
+@@ -53,6 +57,8 @@ export interface ContextUsageEstimate {
+ export declare function estimateContextTokens(messages: AgentMessage[]): ContextUsageEstimate;
+ /** Estimate projected context without trusting usage captured before a later edit or compaction. */
+ export declare function estimateProjectedContextTokens(projection: SessionProjection, branchEntries: SessionEntry[]): ContextUsageEstimate;
++/** mica: the most tokens a conversation holds before it is compacted. */
++export declare function compactionLimit(contextWindow: number, settings: CompactionSettings): number;
+ /**
+  * Check if compaction should trigger based on context usage.
+  */
+diff --git a/dist/core/compaction/compaction.js b/dist/core/compaction/compaction.js
+index 495f1adb782e9e428af28019852f18d63568082f..cd73884178d5047152b0aa7c69468dc03eee07aa 100644
+--- a/dist/core/compaction/compaction.js
++++ b/dist/core/compaction/compaction.js
+@@ -54,6 +54,8 @@ export const DEFAULT_COMPACTION_SETTINGS = {
+     enabled: true,
+     reserveTokens: 16384,
+     keepRecentTokens: 20000,
++    thresholdTokens: 250000,
++    thresholdPercent: 0,
+ };
+ // ============================================================================
+ // Token calculation
+@@ -167,13 +169,29 @@ export function estimateProjectedContextTokens(projection, branchEntries) {
+     }
+     return { tokens, usageTokens: 0, trailingTokens: tokens, lastUsageIndex: null };
+ }
++/**
++ * mica: the most tokens a conversation holds before it is compacted: the lowest
++ * of the window less the reserve, an absolute token limit and a share of the window.
++ * Every check and every usage figure reads it here. The whole window when automatic
++ * compaction is off.
++ */
++export function compactionLimit(contextWindow, settings) {
++    if (!settings.enabled)
++        return contextWindow;
++    let limit = contextWindow - settings.reserveTokens;
++    if (settings.thresholdTokens > 0)
++        limit = Math.min(limit, settings.thresholdTokens);
++    if (settings.thresholdPercent > 0 && settings.thresholdPercent < 100)
++        limit = Math.min(limit, (contextWindow * settings.thresholdPercent) / 100);
++    return Math.floor(limit);
++}
+ /**
+  * Check if compaction should trigger based on context usage.
+  */
+ export function shouldCompact(contextTokens, contextWindow, settings) {
+     if (!settings.enabled)
+         return false;
+-    return contextTokens > contextWindow - settings.reserveTokens;
++    return contextTokens > compactionLimit(contextWindow, settings);
+ }
+ // ============================================================================
+ // Cut point detection
+@@ -485,9 +503,13 @@ export async function completeSummarization(model, context, options, streamFn, r
+         cacheRetention: "none",
+         sessionId: options.sessionId ?? uuidv7(),
+     };
+-    const produce = async () => streamFn
+-        ? (await streamFn(model, context, requestOptions)).result()
+-        : completeSimple(model, context, requestOptions);
++    const produce = async () => {
++        const response = await (streamFn
++            ? (await streamFn(model, context, requestOptions)).result()
++            : completeSimple(model, context, requestOptions));
++        callbacks?.onResponse?.(response, model);
++        return response;
++    };
+     return retryAssistantCall(produce, retry, requestOptions.signal, callbacks);
+ }
+ /**
+diff --git a/dist/core/extensions/loader.js b/dist/core/extensions/loader.js
+index 9b9339ad4dd8bf5037a572d31c683ff40dedd63b..a3c53bcc60923267daca0a02a4bff93cdd454241 100644
+--- a/dist/core/extensions/loader.js
++++ b/dist/core/extensions/loader.js
+@@ -447,6 +447,7 @@ function createExtensionAPI(extension, runtime, cwd, eventBus) {
+             applyRuntimeChange(() => runtime.unregisterVirtualModel(provider, id));
+         },
+         events: {
++            [Symbol.for("mica:policy-events")]: eventBus,
+             emit(channel, data) {
+                 assertActive();
+                 eventBus.emit(channel, data);
+diff --git a/dist/core/sdk.d.ts b/dist/core/sdk.d.ts
+index 14be55dedb947bc486584bbf36e5a500cbcc8385..e2d4ec707663ab5b1bd0500028c470f94a0b23b0 100644
+--- a/dist/core/sdk.d.ts
++++ b/dist/core/sdk.d.ts
+@@ -54,6 +54,8 @@ export interface CreateAgentSessionOptions {
+     excludeTools?: string[];
+     /** Custom tools to register (in addition to built-in tools). */
+     customTools?: ToolDefinition[];
++    toolGate?: (call: { toolName: string; input: unknown; toolCallId: string }) => void | Promise<void>;
++    requestGate?: (info: { provider: string; modelId: string; model?: import("@earendil-works/pi-ai").Model<import("@earendil-works/pi-ai").Api>; estimatedInputTokens?: number; kind: "turn" | "compaction" | "warming" | "retry"; sessionId: string; signal?: AbortSignal; maxOutputTokens: number }) => Promise<{ release(message?: import("@earendil-works/pi-ai").AssistantMessage): void }>;
+     /** Resource loader. When omitted, DefaultResourceLoader is used. */
+     resourceLoader?: ResourceLoader;
+     /** Session manager. Default: SessionManager.create(cwd) */
+diff --git a/dist/core/sdk.js b/dist/core/sdk.js
+index 0d86c876d5645f3972b50675d3148fb64274f399..a751632767a300c8320507a430a1bfa8521ff8a2 100644
+--- a/dist/core/sdk.js
++++ b/dist/core/sdk.js
+@@ -1,11 +1,16 @@
++import { createHash } from "node:crypto";
+ import { join } from "node:path";
+ import { Agent, setDefaultStreamFn } from "@earendil-works/pi-agent-core";
+ import { clampThinkingLevel, streamSimple } from "@earendil-works/pi-ai/compat";
++import { calculateCost, getPromptCacheTtlMs, normalizeContext } from "@earendil-works/pi-ai";
++import { getProviderEnvValue } from "@earendil-works/pi-ai/utils/provider-env";
++import { getDeclaredTools } from "@earendil-works/pi-ai/utils/transcript";
+ import { getAgentDir } from "../config.js";
+ import { resolvePath } from "../utils/paths.js";
+ import { AgentSession, markRuntimeStreamFunction } from "./agent-session.js";
+ import { formatNoModelsAvailableMessage } from "./auth-guidance.js";
+ import { CacheWarmer } from "./cache-warmer.js";
++import { estimateTokens } from "./compaction/compaction.js";
+ import { getClientIdentity } from "./client-identity.js";
+ import { DEFAULT_THINKING_LEVEL } from "./defaults.js";
+ import { createToolNameMatcher } from "./mcp-servers.js";
+@@ -16,6 +21,7 @@ import { DefaultResourceLoader } from "./resource-loader.js";
+ import { getDefaultSessionDir, SessionManager } from "./session-manager.js";
+ import { applyToolModifiers, DEFAULT_TOOL_NAMES, getToolListError, isToolModifier, SettingsManager, } from "./settings-manager.js";
+ import { time } from "./timings.js";
++import { gatedProviderStream } from "../mica-request-gate.js";
+ import { createBashTool, createCodingTools, createEditTool, createFindTool, createGrepTool, createLsTool, createPowerShellTool, createReadOnlyTools, createReadTool, createWriteTool, withFileMutationQueue, } from "./tools/index.js";
+ import { getBranchSelection } from "./virtual-models.js";
+ // Preserve the pre-0.81 fallback for extensions that construct Agent instances
+@@ -190,6 +196,8 @@ export async function createAgentSession(options = {}) {
+     };
+     const extensionRunnerRef = {};
+     const cacheWarmer = new CacheWarmer(modelRuntime, sessionManager, () => settingsManager.getCacheWarmingMode(), async (event) => extensionRunnerRef.current?.emitCacheWarmingDecision(event) ?? event.action);
++    const optionsRequestGate = options.requestGate;
++    cacheWarmer.requestGate = optionsRequestGate;
+     const buildRequestOptions = (options = {}) => {
+         const providerRetrySettings = settingsManager.getProviderRetrySettings();
+         const httpIdleTimeoutMs = settingsManager.getHttpIdleTimeoutMs();
+@@ -259,16 +267,76 @@ export async function createAgentSession(options = {}) {
+         },
+         convertToLlm: convertToLlmWithBlockImages,
+         streamFn: async (model, context, options) => {
+-            const requestOptions = buildRequestOptions(options);
++            const prepared = await modelRuntime.prepareRequest(model, buildRequestOptions(options));
++            const requestOptions = prepared.options;
++            let cacheRequest;
+             // Compaction and summaries use their own routing ids; only session requests
+             // replace the cache entry, so warming restarts from them. Keep warming while
+             // the current transcript still extends the request's prefix. Agent state may
+             // shallow-copy the messages array or refresh the model object without changing
+             // the provider request, so top-level object identity is not a valid cache key.
+             if (options?.sessionId === sessionManager.getSessionId()) {
+-                cacheWarmer.start({ model, context, options: requestOptions }, cacheContextIsCurrent(model));
++                const hash = (value) => createHash("sha256").update(JSON.stringify(value) ?? "").digest("hex");
++                const estimate = (value) => Math.ceil((JSON.stringify(value) ?? "").length / 4);
++                const instructions = context.systemPrompt ?? context.messages.filter((message) => message.role === "system").map((message) => ({ ...message, toolsAdded: undefined, toolsRemoved: undefined }));
++                const instructionTokens = context.systemPrompt ? Math.ceil(context.systemPrompt.length / 4) : instructions.reduce((sum, message) => sum + estimateTokens({ ...message, toolsAdded: undefined }), 0);
++                const conversationTokens = context.messages.filter((message) => message.role !== "system").reduce((sum, message) => sum + estimateTokens(message), 0);
++                const latestCompaction = sessionManager.getBranch().findLast((entry) => entry.type === "compaction");
++                const inheritedHandoff = latestCompaction?.details?.mica?.method === "handoff" || latestCompaction?.details?.mica?.method === "checkpoint" ? Math.min(conversationTokens, Math.ceil(latestCompaction.summary.length / 4)) : 0;
++                const tools = getDeclaredTools(context.messages);
++                const retention = requestOptions.cacheRetention ?? (getProviderEnvValue("PI_CACHE_RETENTION", requestOptions.env) === "long" ? "long" : "short");
++                const promptTokens = instructionTokens + estimate(tools) + conversationTokens;
++                const cacheWrite = retention !== "none" && model.cost?.cacheWrite > 0 ? promptTokens : 0;
++                const previousRequest = sessionManager.getEntries().findLast((entry) => entry.type === "message" && entry.message.role === "assistant" && entry.message.micaCache);
++                cacheRequest = {
++                    model: `${model.provider}/${model.id}`,
++                    retention: retention === "none" ? "none" : "enabled",
++                    ttlMs: getPromptCacheTtlMs(prepared.model, requestOptions) ?? null,
++                    startedAt: Date.now(),
++                    prefixHash: hash(context),
++                    navigated: previousRequest !== undefined && !sessionManager.getBranch().some((entry) => entry.id === previousRequest.id),
++                    instructionsHash: hash(instructions),
++                    toolsHash: hash(tools),
++                    estimatedRebuildCost: model.cost ? calculateCost(model, {
++                        input: cacheWrite ? 0 : promptTokens, output: 0, cacheRead: 0, cacheWrite,
++                        cacheWrite1h: retention === "long" ? cacheWrite : 0, totalTokens: promptTokens,
++                        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
++                    }).total : null,
++                    context: {
++                        estimated: true,
++                        instructions: instructionTokens,
++                        tools: estimate(tools),
++                        conversation: conversationTokens - inheritedHandoff,
++                        inheritedHandoff,
++                    },
++                };
++                cacheWarmer.start({ model: prepared.model, context, options: requestOptions }, cacheContextIsCurrent(model));
+             }
+-            return modelRuntime.streamSimple(model, context, requestOptions);
++            const stream = await gatedProviderStream(optionsRequestGate, {
++                provider: model.provider,
++                modelId: model.id,
++                model: prepared.model,
++                estimatedInputTokens: Math.ceil((context.systemPrompt?.length ?? 0) / 4) + context.messages.reduce((sum, message) => sum + estimateTokens(message), 0) + Math.ceil(JSON.stringify(context.tools ?? []).length / 4),
++                kind: options?.sessionId === sessionManager.getSessionId() ? (session.retryAttempt > 0 ? "retry" : "turn") : "compaction",
++                sessionId: sessionManager.getSessionId(),
++                signal: requestOptions.signal,
++                maxOutputTokens: requestOptions.maxTokens ?? model.maxTokens,
++            }, (signal) => prepared.provider.streamSimple(prepared.model, normalizeContext(context), { ...requestOptions, signal }));
++            if (!cacheRequest) return stream;
++            const annotate = (message) => {
++                message.micaCache = cacheRequest;
++                return message;
++            };
++            return {
++                result: () => stream.result().then(annotate),
++                async *[Symbol.asyncIterator]() {
++                    for await (const event of stream) {
++                        if (event.type === "done") annotate(event.message);
++                        if (event.type === "error") annotate(event.error);
++                        yield event;
++                    }
++                },
++            };
+         },
+         onPayload: transformProviderPayload,
+         onResponse: handleProviderResponse,
+@@ -309,6 +377,7 @@ export async function createAgentSession(options = {}) {
+         scopedModels: options.scopedModels,
+         resourceLoader,
+         customTools: options.customTools,
++        toolGate: options.toolGate,
+         modelRuntime,
+         cacheWarmer,
+         initialActiveToolNames,
+@@ -319,6 +388,21 @@ export async function createAgentSession(options = {}) {
+         extensionRunnerRef,
+         sessionStartEvent: options.sessionStartEvent,
+     });
++    sessionManager[Symbol.for("mica.checkpointRequest")] = async (tail, maxTokens, signal) => {
++        const config = agent.createLoopConfig();
++        const snapshot = agent.createContextSnapshot();
++        const messages = await config.transformContext?.(snapshot.messages, signal) ?? snapshot.messages;
++        const context = normalizeContext({ messages: await config.convertToLlm(messages) });
++        const apiKey = await config.getApiKey?.(config.model.provider);
++        const prepared = await modelRuntime.prepareRequest(config.model, buildRequestOptions({ ...config, apiKey, signal }));
++        return (requestSignal) => prepared.provider.streamSimple(prepared.model, normalizeContext({
++            ...context, messages: [...context.messages, tail],
++        }), {
++            ...prepared.options, signal: requestSignal, maxTokens,
++            reasoning: prepared.model.api === "anthropic-messages" && prepared.model.compat?.supportsMidConvoEffort === true && prepared.options.reasoning ? "low" : prepared.options.reasoning,
++        }).result();
++    };
++
+     const extensionsResult = resourceLoader.getExtensions();
+     return {
+         session,
+diff --git a/dist/core/session-manager.js b/dist/core/session-manager.js
+index af9485d5f5c231c3e685695e58bfbef852b8bb66..66e963a69554372fda0ee66929b61806faf35f93 100644
+--- a/dist/core/session-manager.js
++++ b/dist/core/session-manager.js
+@@ -868,7 +868,7 @@ export class SessionManager {
+     appendMessage(message) {
+         const entry = {
+             type: "message",
+-            id: generateId(this.byId),
++            id: message.usage?.[Symbol.for("mica.admissionEntryId")] ?? generateId(this.byId),
+             parentId: this.leafId,
+             timestamp: new Date().toISOString(),
+             message,
+@@ -905,7 +905,7 @@ export class SessionManager {
+     appendUsage(kind, provider, model, usage, note) {
+         const entry = {
+             type: "usage",
+-            id: generateId(this.byId),
++            id: usage?.[Symbol.for("mica.admissionEntryId")] ?? generateId(this.byId),
+             parentId: this.leafId,
+             timestamp: new Date().toISOString(),
+             kind,
+diff --git a/dist/core/settings-manager.js b/dist/core/settings-manager.js
+index bc8bc320179ad49ebfe6d973c892597994312141..a86c54a2460933a777c75d756f19224bdb4d1785 100644
+--- a/dist/core/settings-manager.js
++++ b/dist/core/settings-manager.js
+@@ -697,10 +697,14 @@ export class SettingsManager {
+     }
+     /** Resolve each token setting through model override, ordinary setting, then built-in default. */
+     getCompactionSettings(model) {
++        const mica = this.settings.mica?.compaction;
++        const count = (value, fallback) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : fallback);
+         return {
+             enabled: this.getCompactionEnabled(),
+             reserveTokens: this.getCompactionReserveTokens(model),
+             keepRecentTokens: this.getCompactionKeepRecentTokens(model),
++            thresholdTokens: count(mica?.thresholdTokens, 250000),
++            thresholdPercent: count(mica?.thresholdPercent, 0),
+         };
+     }
+     getBranchSummarySettings() {
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+index d5974722c7dad52f9ac83664a43dfc5f06848d3b..8eeb9f2d7909ab2f2af5627a4dcaa0ace6f25246 100644
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -3,7 +3,7 @@ export { CONFIG_DIR_NAME, getAgentDir, getDocsPath, getExamplesPath, getPackageD
+ export { AgentSession, type AgentSessionConfig, type AgentSessionEvent, type AgentSessionEventListener, type ModelCycleResult, type ParsedSkillBlock, type PromptOptions, parseSkillBlock, type SessionStats, } from "./core/agent-session.ts";
+ export { readStoredCredential } from "./core/auth-storage.ts";
+ export type { CacheWarmingDecision, CacheWarmingStatus } from "./core/cache-warmer.ts";
+-export { type BranchPreparation, type BranchSummaryResult, type CollectEntriesResult, type CompactionResult, type CutPointResult, calculateContextTokens, collectEntriesForBranchSummary, compact, DEFAULT_COMPACTION_SETTINGS, estimateTokens, type FileOperations, findCutPoint, findTurnStartIndex, type GenerateBranchSummaryOptions, generateBranchSummary, generateSummary, generateSummaryWithUsage, getLastAssistantUsage, prepareBranchEntries, serializeConversation, shouldCompact, } from "./core/compaction/index.ts";
++export { type BranchPreparation, type BranchSummaryResult, type CollectEntriesResult, type CompactionResult, type CutPointResult, calculateContextTokens, collectEntriesForBranchSummary, compact, compactionLimit, DEFAULT_COMPACTION_SETTINGS, estimateTokens, type FileOperations, findCutPoint, findTurnStartIndex, type GenerateBranchSummaryOptions, generateBranchSummary, generateSummary, generateSummaryWithUsage, getLastAssistantUsage, prepareBranchEntries, serializeConversation, shouldCompact, } from "./core/compaction/index.ts";
+ export { createEventBus, type EventBus, type EventBusController } from "./core/event-bus.ts";
+ export type { AfterProviderResponseEvent, AgentActivityOutcome, AgentBeforeSettleEvent, AgentBeforeSettleEventResult, AgentEndEvent, AgentSettledEvent, AgentStartEvent, AgentToolResult, AgentToolUpdateCallback, AppKeybinding, AutocompleteProviderFactory, BashToolCallEvent, BeforeAgentStartCustomEvent, BeforeAgentStartEvent, BeforeAgentStartEventResult, BeforeAgentStartUserEvent, BeforeProviderHeadersEvent, BeforeProviderRequestEvent, BeforeProviderRequestEventResult, BoundaryContextPreview, BoundaryResult, BoundaryState, BuildSystemPromptOptions, CacheWarmingDecisionEvent, CacheWarmingDecisionEventResult, CompactionEntryDraft, CompactOptions, ContextEditEntryDraft, ContextEvent, ContextEventResult, ContextUsage, ContextWithSystemEvent, CustomEntryDraft, CustomMessageEntryDraft, CustomToolCallEvent, EditToolCallEvent, EntryRenderer, EntryRenderOptions, ExecOptions, ExecResult, ExecuteToolOptions, Extension, ExtensionActions, ExtensionAPI, ExtensionCommandContext, ExtensionCommandContextActions, ExtensionContext, ExtensionContextActions, ExtensionError, ExtensionEvent, ExtensionFactory, ExtensionFlag, ExtensionHandler, ExtensionRuntime, ExtensionShortcut, ExtensionToolContext, ExtensionUIContext, ExtensionUIDialogOptions, ExtensionVirtualModel, ExtensionWidgetOptions, FindToolCallEvent, GrepToolCallEvent, InlineExtension, InputEvent, InputEventResult, InputSource, KeybindingHints, KeybindingsManager, LoadExtensionsResult, LsToolCallEvent, MarkdownMessageType, MarkdownTransformContext, MarkdownTransformer, MarkdownTransformerOptions, MarkdownTransformerRegistration, McpServersChangeEvent, MessageEndEvent, MessageEndEventResult, MessageRenderer, MessageRenderOptions, MessageStartEvent, MessageUpdateEvent, ModelSelectEvent, ModelSelectSource, NormalizedBuildSystemPromptOptions, PendingNamespace, PowerShellToolCallEvent, ProjectTrustContext, ProjectTrustEvent, ProjectTrustEventDecision, ProjectTrustEventResult, ProjectTrustHandler, ProviderConfig, ProviderModelConfig, ProviderStreamEvent, ReadToolCallEvent, RegisteredCommand, RegisteredTool, ResolvedCommand, ResourcesDiscoverEvent, ResourcesDiscoverResult, SessionBeforeCompactEvent, SessionBeforeCompactResult, SessionBeforeForkEvent, SessionBeforeForkResult, SessionBeforeSwitchEvent, SessionBeforeSwitchResult, SessionBeforeTreeEvent, SessionBeforeTreeResult, SessionBoundaryDraft, SessionCompactEvent, SessionCompactFailedEvent, SessionInfoChangedEvent, SessionShutdownEvent, SessionStartEvent, SessionTreeEvent, SlashCommandInfo, SlashCommandSource, SourceInfo, SystemPromptModel, TerminalInputHandler, ThinkingLevelSelectEvent, ToolAnnotations, ToolCallEvent, ToolCallEventResult, ToolDefinition, ToolExecutionEndEvent, ToolExecutionMode, ToolExecutionStartEvent, ToolExecutionUpdateEvent, ToolExposure, ToolInfo, ToolLoadout, ToolLoadoutChanges, ToolNamespace, ToolRendererResolver, ToolRenderers, ToolRenderResultOptions, ToolResultEvent, ToolResultEventResult, TurnEndEvent, TurnEndEventResult, TurnStartEvent, UIPromptEndEvent, UIPromptKind, UIPromptStartEvent, UsageRecord, UserBashEvent, UserBashEventResult, WidgetPlacement, WorkingIndicatorOptions, WriteToolCallEvent, } from "./core/extensions/index.ts";
+ export { createExtensionRuntime, defineTool, discoverAndLoadExtensions, ExtensionRunner, isBashToolResult, isEditToolResult, isFindToolResult, isGrepToolResult, isLsToolResult, isPowerShellToolResult, isReadToolResult, isToolCallEventType, isWriteToolResult, wrapRegisteredTool, wrapRegisteredTools, } from "./core/extensions/index.ts";
+diff --git a/dist/index.js b/dist/index.js
+index 592c645290d721f2d9ac5b854a1c2b4e9db069eb..26902436ba01ee8be2fff1e866674681da856e03 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -5,7 +5,7 @@ export { CONFIG_DIR_NAME, getAgentDir, getDocsPath, getExamplesPath, getPackageD
+ export { AgentSession, parseSkillBlock, } from "./core/agent-session.js";
+ export { readStoredCredential } from "./core/auth-storage.js";
+ // Compaction
+-export { calculateContextTokens, collectEntriesForBranchSummary, compact, DEFAULT_COMPACTION_SETTINGS, estimateTokens, findCutPoint, findTurnStartIndex, generateBranchSummary, generateSummary, generateSummaryWithUsage, getLastAssistantUsage, prepareBranchEntries, serializeConversation, shouldCompact, } from "./core/compaction/index.js";
++export { calculateContextTokens, collectEntriesForBranchSummary, compact, compactionLimit, DEFAULT_COMPACTION_SETTINGS, estimateTokens, findCutPoint, findTurnStartIndex, generateBranchSummary, generateSummary, generateSummaryWithUsage, getLastAssistantUsage, prepareBranchEntries, serializeConversation, shouldCompact, } from "./core/compaction/index.js";
+ export { createEventBus } from "./core/event-bus.js";
+ export { createExtensionRuntime, defineTool, discoverAndLoadExtensions, ExtensionRunner, isBashToolResult, isEditToolResult, isFindToolResult, isGrepToolResult, isLsToolResult, isPowerShellToolResult, isReadToolResult, isToolCallEventType, isWriteToolResult, wrapRegisteredTool, wrapRegisteredTools, } from "./core/extensions/index.js";
+ export { convertToLlm } from "./core/messages.js";
+diff --git a/dist/mica-request-gate.js b/dist/mica-request-gate.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..46b27f325a0d6290bfeeabe66cb8df7c58fc4034
+--- /dev/null
++++ b/dist/mica-request-gate.js
+@@ -0,0 +1,42 @@
++export async function gatedProviderStream(gate, info, produce) {
++    if (!gate) return produce(info.signal);
++    const permit = await gate(info);
++    const controller = new AbortController();
++    const signal = info.signal ? AbortSignal.any([info.signal, controller.signal]) : controller.signal;
++    let released = false;
++    const release = (message) => {
++        if (released) return;
++        released = true;
++        permit.release(message);
++    };
++    try {
++        if (info.signal?.aborted) throw info.signal.reason ?? new Error("Request aborted");
++        const stream = await produce(signal);
++        const result = stream.result().then((message) => {
++            release(message);
++            return message;
++        }, (error) => {
++            release();
++            throw error;
++        });
++        result.catch(() => {});
++        return {
++            result: () => result,
++            async *[Symbol.asyncIterator]() {
++                try {
++                    for await (const event of stream) {
++                        if (event.type === "done") release(event.message);
++                        if (event.type === "error") release(event.error);
++                        yield event;
++                    }
++                } finally {
++                    if (!released) controller.abort(new Error("Request consumer closed"));
++                    await result.catch(() => {});
++                }
++            },
++        };
++    } catch (error) {
++        release();
++        throw error;
++    }
++}

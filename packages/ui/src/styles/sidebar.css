@@ -1,0 +1,997 @@
+/*
+ * The sidebar lies on the ground, with no panel and no rule of its own. A row is flat until
+ * it is the open one, which is a raised chip. Under them, the delete dialogs it opens.
+ */
+@layer components {
+  .chat-shell__sidebar {
+    padding: 0 14px 14px;
+  }
+
+  .brand-mark {
+    width: 24px;
+    height: 24px;
+    flex: none;
+  }
+
+  .chat-sidebar__brand {
+    display: flex;
+    height: 60px;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+    padding: 0 6px;
+  }
+
+  .chat-sidebar__brand-name {
+    color: var(--ink);
+    font: 600 var(--type-head) / 1.5 var(--font-display);
+  }
+
+  .connection-menu {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 7px;
+    margin-left: auto;
+    border: 0;
+    border-radius: var(--radius-sm);
+    padding: 4px 6px;
+    background: transparent;
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.4 var(--font-chrome);
+  }
+
+  button.connection-menu:hover,
+  button.connection-menu[aria-expanded="true"] {
+    background: var(--ground-2);
+    color: var(--ink);
+  }
+
+  .connection-menu__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .connection-menu > svg {
+    width: 11px;
+    height: 11px;
+    flex: none;
+  }
+
+  /* Names a project, a repository or a PC, wherever its sessions are listed. */
+  .place-mark {
+    display: grid;
+    flex: none;
+    color: var(--place);
+  }
+
+  .place-mark > svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  /* ---- New session, search, display --------------------------------------------- */
+
+  .chat-sidebar__controls {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+  }
+
+  .chat-sidebar__experience {
+    width: 100%;
+    margin-bottom: 8px;
+    background: var(--ground-3);
+  }
+
+  .chat-sidebar__experience .segmented-control__cell {
+    height: 30px;
+  }
+
+  .chat-sidebar__control-row {
+    display: flex;
+    min-width: 0;
+    gap: 2px;
+  }
+
+  .chat-sidebar__new-session,
+  .chat-sidebar__search-row {
+    display: flex;
+    height: 34px;
+    min-width: 0;
+    flex: 1;
+    align-items: center;
+    gap: 10px;
+    border: 0;
+    border-radius: var(--radius);
+    padding: 0 10px;
+    background: transparent;
+    color: var(--text-secondary);
+    font: 400 var(--type-body) / 1.2 var(--font-chrome);
+    text-align: left;
+  }
+
+  .chat-sidebar__new-session > svg,
+  .chat-sidebar__search-row > svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+  }
+
+  .chat-sidebar__new-session:hover,
+  .chat-sidebar__search-row:hover,
+  .chat-sidebar__search-row:focus-within {
+    background: var(--ground-2);
+  }
+
+  .chat-sidebar__new-session--open,
+  .chat-sidebar__new-session--open:hover {
+    background: var(--surface);
+    box-shadow: var(--shadow-chip);
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  .chat-sidebar__search-row {
+    cursor: text;
+  }
+
+  .chat-sidebar__search-input {
+    width: 100%;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--ink);
+    caret-color: var(--live);
+    font: inherit;
+  }
+
+  .chat-sidebar__search-input::placeholder {
+    color: var(--text-secondary);
+    opacity: 1;
+  }
+
+  .chat-sidebar__search-row:focus-within .chat-sidebar__search-input::placeholder {
+    color: var(--text-quiet);
+  }
+
+  .chat-sidebar__icon-button {
+    display: grid;
+    width: 34px;
+    height: 34px;
+    flex: none;
+    place-items: center;
+    border: 0;
+    border-radius: var(--radius);
+    padding: 0;
+    background: transparent;
+    color: var(--text-muted);
+  }
+
+  .chat-sidebar__icon-button > svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .chat-sidebar__icon-button:hover,
+  .chat-sidebar__icon-button[aria-expanded="true"],
+  .chat-sidebar__icon-button[aria-pressed="true"] {
+    background: var(--ground-2);
+    color: var(--ink);
+  }
+
+  .chat-sidebar__display-popover {
+    width: 276px;
+  }
+
+  .chat-sidebar__display-popover .segmented-control {
+    width: calc(100% - 12px);
+    margin: 0 6px 6px;
+  }
+
+  .chat-sidebar__display-popover .segmented-control__cell {
+    padding: 0 4px;
+  }
+
+  .chat-sidebar__display-popover .checkbox {
+    min-height: 34px;
+    padding: 0 10px;
+    border-radius: var(--radius);
+  }
+
+  /* ---- The list ----------------------------------------------------------------- */
+
+  /*
+   * The scrollbar runs in the sidebar's own right padding and the rows keep a width of
+   * their own, so a list that starts to scroll does not move them.
+   */
+  .chat-sidebar__list {
+    position: relative;
+    min-height: 0;
+    flex: 1;
+    margin: 0 -10px 0 -14px;
+    padding: 0 0 12px 14px;
+    overflow: hidden auto;
+  }
+
+  .chat-sidebar__list > * {
+    width: calc(var(--sidebar-width, 280px) - 28px);
+  }
+
+  .chat-sidebar__message {
+    margin: 0;
+    padding: 10px;
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.5 var(--font-chrome);
+    overflow-wrap: anywhere;
+  }
+
+  .chat-sidebar__message--error {
+    color: var(--failure-readable);
+  }
+
+  .chat-sidebar__message--warning {
+    color: var(--rust-readable);
+  }
+
+  .chat-sidebar__transcript-search {
+    display: grid;
+    justify-items: start;
+    gap: 4px;
+    padding-top: 10px;
+  }
+
+  .chat-sidebar__transcript-search .text-btn {
+    margin-left: 4px;
+  }
+
+  .chat-sidebar__transcript-hit {
+    display: grid;
+    width: 100%;
+    gap: 3px;
+    border: 0;
+    border-radius: var(--radius);
+    padding: 8px 10px;
+    background: transparent;
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.45 var(--font-chrome);
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+
+  .chat-sidebar__transcript-hit:hover,
+  .chat-sidebar__transcript-hit[data-search-highlight] {
+    background: var(--ground-2);
+  }
+
+  .chat-sidebar__transcript-hit strong {
+    color: var(--ink);
+    font: 500 var(--type-body) / 1.3 var(--font-chrome);
+  }
+
+  .chat-sidebar__transcript-hit span {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .chat-sidebar__transcript-label {
+    font-size: var(--type-meta);
+  }
+
+  /* ---- Groups ------------------------------------------------------------------- */
+
+  .chat-sidebar__group {
+    margin-top: 12px;
+    transition: opacity var(--motion-fast) var(--ease-enter);
+  }
+
+  /* A project is a row to open, a repository a head over its rows, and each kind stands together. */
+  .chat-sidebar__group--project + .chat-sidebar__group--project {
+    margin-top: 0;
+  }
+
+  .chat-sidebar__group--project + .chat-sidebar__repositories {
+    margin-top: 22px;
+  }
+
+  .chat-sidebar__group--refuses {
+    opacity: 0.38;
+  }
+
+  .chat-sidebar__group--takes {
+    position: relative;
+  }
+
+  /* Laid over the group, because its header and its rows would cover a line drawn under them. */
+  .chat-sidebar__group--takes::after {
+    position: absolute;
+    z-index: 3;
+    inset: 0;
+    border-radius: var(--radius);
+    box-shadow: inset 0 0 0 1px var(--live);
+    content: "";
+    pointer-events: none;
+  }
+
+  .chat-sidebar__heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 10px 4px;
+    color: var(--text-muted);
+    font: 500 var(--type-small) / 1.5 var(--font-chrome);
+  }
+
+  /*
+   * An open header stays at the top while its sessions scroll under it, so the row itself is
+   * opaque and square, and the tint of a pointer or an open page is a shape laid on it.
+   */
+  .chat-sidebar__group-row {
+    position: relative;
+    display: flex;
+    height: 30px;
+    align-items: center;
+    padding: 0 10px;
+    background: var(--ground);
+    color: var(--text-muted);
+    isolation: isolate;
+  }
+
+  .chat-sidebar__group-row--project {
+    height: 34px;
+    color: var(--text-secondary);
+  }
+
+  .chat-sidebar__group-row--draggable,
+  .chat-sidebar__group-row--draggable > .chat-sidebar__group-name {
+    cursor: grab;
+  }
+
+  .chat-sidebar__group-row--open {
+    position: sticky;
+    z-index: 2;
+    top: 0;
+  }
+
+  .chat-sidebar__group-row::before {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border-radius: var(--radius);
+    content: "";
+  }
+
+  .chat-sidebar__group-row:hover {
+    color: var(--ink);
+  }
+
+  .chat-sidebar__group-row:hover::before,
+  .chat-sidebar__group-row:has([data-search-highlight])::before {
+    background: var(--ground-2);
+  }
+
+  .chat-sidebar__group-row--selected {
+    color: var(--ink);
+  }
+
+  .chat-sidebar__group-row--selected::before,
+  .chat-sidebar__group-row--selected:hover::before {
+    background: var(--surface);
+    box-shadow: var(--shadow-chip);
+  }
+
+  .chat-sidebar__group-name {
+    display: flex;
+    height: 100%;
+    min-width: 0;
+    flex: 1;
+    align-items: center;
+    gap: 9px;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font: 500 var(--type-small) / 1.4 var(--font-chrome);
+    text-align: left;
+  }
+
+  .chat-sidebar__group-name > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-sidebar__group-row--project .chat-sidebar__group-name {
+    font-size: var(--type-body);
+  }
+
+  .chat-sidebar__group-name > svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+  }
+
+  .chat-sidebar__group-row > :is(.status-dot, .chat-sidebar__tag) {
+    margin-left: 9px;
+  }
+
+  .chat-sidebar__group-count {
+    margin-left: 9px;
+    font: 400 var(--type-meta) / 1.2 var(--font-chrome);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chat-sidebar__group-caret > svg {
+    width: 12px;
+    height: 12px;
+    transition: transform var(--motion-move) var(--ease-spring);
+  }
+
+  .chat-sidebar__group-caret[aria-expanded="false"] > svg {
+    transform: rotate(-90deg);
+  }
+
+  .chat-sidebar__worktree-group {
+    padding-left: 10px;
+  }
+
+  .chat-sidebar__group-row--worktree.chat-sidebar__group-row--open {
+    z-index: 1;
+    top: 30px;
+  }
+
+  .chat-sidebar__group-row--worktree .chat-sidebar__group-name {
+    font-weight: 400;
+  }
+
+  /*
+   * A row's own buttons take no room until the pointer is on the row. Its title gives up
+   * the width, so what stands at the end of the row neither moves nor hides.
+   */
+  .chat-sidebar__row-menu,
+  .chat-sidebar__group-caret {
+    position: relative;
+    z-index: 1;
+    width: 0;
+    border: 0;
+    overflow: hidden;
+    opacity: 0;
+  }
+
+  .chat-sidebar__row-menu:hover:not(:disabled),
+  .chat-sidebar__row-menu[aria-expanded="true"],
+  .chat-sidebar__group-caret:hover:not(:disabled),
+  .chat-sidebar__group-caret[aria-expanded="true"] {
+    background: transparent;
+  }
+
+  .chat-sidebar__row-menu > svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  :is(.chat-sidebar__session-row, .chat-sidebar__group-row):is(:hover, :has(:focus-visible))
+    :is(.chat-sidebar__row-menu, .chat-sidebar__group-caret),
+  .chat-sidebar__row-menu[aria-expanded="true"] {
+    width: 22px;
+    opacity: 1;
+  }
+
+  /* ---- Sessions ----------------------------------------------------------------- */
+
+  .chat-sidebar__session-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* One that passes over other rows is lifted above them. */
+  .chat-sidebar__session {
+    position: relative;
+  }
+
+  .chat-sidebar__session-row {
+    display: flex;
+    height: 34px;
+    align-items: center;
+    border-radius: var(--radius);
+    padding: 0 10px;
+    color: var(--text-secondary);
+  }
+
+  .chat-sidebar__session-row:hover,
+  .chat-sidebar__session-row:has([data-search-highlight]) {
+    background: var(--ground-2);
+  }
+
+  .chat-sidebar__session-row--selected,
+  .chat-sidebar__session-row--selected:hover {
+    background: transparent;
+    color: var(--ink);
+  }
+
+  /* Out of sight and not out of reach: a click where it is about to land still opens it. */
+  :is(.chat-sidebar__session-row, .chat-sidebar__group-row)[data-held] {
+    opacity: 0;
+  }
+
+  /* A row on its way with the pointer. It is laid over the whole window, not the sidebar. */
+  .carried {
+    position: fixed;
+    z-index: 60;
+    pointer-events: none;
+  }
+
+  .carried > * {
+    border-radius: var(--radius);
+    background: var(--raised);
+    box-shadow: var(--shadow-float);
+  }
+
+  /* What the pointer passes over with a row does not light up. The list itself still scrolls. */
+  :root[data-carrying] .chat-sidebar__list > * {
+    pointer-events: none;
+  }
+
+  .chat-sidebar__session-select {
+    display: flex;
+    height: 100%;
+    min-width: 0;
+    flex: 1;
+    align-items: center;
+    gap: 9px;
+    border: 0;
+    outline: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font: 400 var(--type-body) / 1.5 var(--font-chrome);
+    text-align: left;
+  }
+
+  /* As wide as the mark in front of the project's name. */
+  .chat-sidebar__session-select--nested {
+    padding-left: 25px;
+  }
+
+  /* The whole row opens the session; what else can be pressed lies above this. */
+  .chat-sidebar__session-select::after {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    content: "";
+  }
+
+  .chat-sidebar__session-select:focus-visible::after {
+    border-radius: var(--radius);
+    outline: 2px solid var(--live);
+    outline-offset: -2px;
+  }
+
+  .chat-sidebar__session-row--selected .chat-sidebar__session-select {
+    font-weight: 500;
+  }
+
+  .chat-sidebar__session-copy {
+    display: grid;
+    min-width: 0;
+  }
+
+  .chat-sidebar__session-title,
+  .chat-sidebar__session-place {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-sidebar__session-place {
+    color: var(--text-muted);
+    font-weight: 400;
+  }
+
+  .chat-sidebar__match {
+    color: var(--live-readable);
+  }
+
+  .chat-sidebar__session-tail {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    margin-left: 9px;
+    color: var(--text-muted);
+    font: 400 var(--type-meta) / 1.5 var(--font-chrome);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .chat-sidebar__session-tail > .github-ref {
+    position: relative;
+    z-index: 1;
+    font-size: inherit;
+  }
+
+  /* What a session waits on the user for, in the one filled mark a row can have. */
+  .chat-sidebar__tag {
+    border-radius: var(--radius-xs);
+    padding: 1px 7px;
+    background: var(--straw);
+    color: var(--straw-ink);
+    font-size: var(--type-meta);
+    font-weight: 600;
+  }
+
+  .chat-sidebar__unstarted {
+    display: flex;
+    height: 34px;
+    align-items: center;
+    gap: 9px;
+    padding: 0 10px;
+    color: var(--text-muted);
+    font: 400 var(--type-body) / 1.5 var(--font-chrome);
+  }
+
+  .chat-sidebar__unstarted > span:first-child {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-sidebar__more {
+    display: flex;
+    width: 100%;
+    height: 30px;
+    align-items: center;
+    gap: 6px;
+    border: 0;
+    border-radius: var(--radius);
+    padding: 0 10px;
+    background: transparent;
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.2 var(--font-chrome);
+  }
+
+  .chat-sidebar__group--project
+    :is(.chat-sidebar__unstarted, .chat-sidebar__more, .chat-sidebar__rename-input) {
+    padding-left: 35px;
+  }
+
+  .chat-sidebar__more:hover {
+    background: var(--ground-2);
+    color: var(--ink);
+  }
+
+  .chat-sidebar__more > svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  .chat-sidebar__rename-input {
+    width: 100%;
+    height: 34px;
+    border: 0;
+    border-radius: var(--radius);
+    outline: 0;
+    padding: 0 10px;
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1.5px var(--live);
+    color: var(--ink);
+    font: 400 var(--type-body) / 1.25 var(--font-chrome);
+  }
+
+  .chat-sidebar__row-error {
+    margin: 0;
+    padding: 4px 10px;
+    color: var(--failure-readable);
+    font: 400 var(--type-meta) / 1.4 var(--font-chrome);
+  }
+
+  /* ---- Footer ------------------------------------------------------------------- */
+
+  .chat-sidebar__footer {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 10px;
+  }
+
+  .chat-sidebar__footer .segmented-control {
+    background: var(--ground-3);
+  }
+
+  .chat-sidebar__footer .segmented-control__cell {
+    height: 26px;
+    font-size: var(--type-small);
+  }
+
+  .chat-sidebar__footer .chat-sidebar__icon-button > svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  /* A touch screen wide enough for the desktop layout has no hover to show a menu with. */
+  @media (hover: none) and (width > 760px) {
+    .chat-sidebar__session-row,
+    .chat-sidebar__group-row,
+    .chat-sidebar__new-session,
+    .chat-sidebar__search-row,
+    .chat-sidebar__icon-button,
+    .chat-sidebar__more {
+      height: 44px;
+    }
+
+    .chat-sidebar__group-row--worktree.chat-sidebar__group-row--open {
+      top: 44px;
+    }
+
+    .chat-sidebar__row-menu,
+    .chat-sidebar__group-caret,
+    .chat-sidebar__icon-button {
+      width: 40px;
+      opacity: 1;
+    }
+  }
+
+  /*
+   * On a phone the sidebar is the home screen. What needs the user or is still running is a
+   * card of its own; everything else is one flat list under it.
+   */
+  @media (max-width: 760px) {
+    aside.chat-shell__sidebar {
+      width: 88vw;
+      border-radius: 0 var(--radius-sheet) var(--radius-sheet) 0;
+      padding: env(safe-area-inset-top) 0 0;
+    }
+
+    .place-mark > svg {
+      width: 18px;
+      height: 18px;
+    }
+
+    .chat-sidebar__brand {
+      height: 64px;
+      padding: 0 8px 0 18px;
+    }
+
+    .chat-sidebar__brand > .brand-mark {
+      width: 28px;
+      height: 28px;
+    }
+
+    .chat-sidebar__brand-name {
+      font-size: var(--type-page);
+    }
+
+    .connection-menu {
+      min-height: 44px;
+      margin-left: 0;
+      font-size: var(--type-reading);
+    }
+
+    .chat-sidebar__icon-button {
+      width: 44px;
+      height: 44px;
+      border-radius: var(--radius-float);
+    }
+
+    .chat-sidebar__icon-button > svg {
+      width: 21px;
+      height: 21px;
+    }
+
+    .chat-sidebar__brand .chat-sidebar__icon-button {
+      margin-left: -10px;
+    }
+
+    .chat-sidebar__brand > .chat-sidebar__icon-button {
+      margin-left: auto;
+    }
+
+    .chat-sidebar__experience {
+      width: calc(100% - 32px);
+      margin: 0 16px 6px;
+      border-radius: var(--radius-float);
+      padding: 4px;
+    }
+
+    .chat-sidebar__experience .segmented-control__cell {
+      height: 40px;
+      border-radius: var(--radius);
+      font-size: var(--type-title);
+    }
+
+    .chat-sidebar__search-controls {
+      padding: 4px 8px 4px 16px;
+    }
+
+    .chat-sidebar__search-controls[data-open="false"] {
+      display: none;
+    }
+
+    .chat-sidebar__search-row {
+      height: 44px;
+      border-radius: var(--radius-float);
+      padding: 0 14px;
+      background: var(--ground-2);
+    }
+
+    .chat-sidebar__new-session {
+      position: absolute;
+      right: 18px;
+      bottom: calc(26px + env(safe-area-inset-bottom));
+      height: 54px;
+      gap: 9px;
+      border-radius: var(--radius-panel);
+      padding: 0 20px 0 16px;
+      background: var(--live);
+      box-shadow: var(--shadow-card);
+      color: var(--live-ink);
+      font: 600 var(--type-title) / 1 var(--font-chrome);
+    }
+
+    .chat-sidebar__new-session:hover,
+    .chat-sidebar__new-session:active {
+      background: var(--live-hover);
+    }
+
+    .chat-sidebar__new-session > svg {
+      width: 20px;
+      height: 20px;
+    }
+
+    .chat-sidebar__list {
+      margin: 0;
+      padding: 0 12px calc(100px + env(safe-area-inset-bottom));
+      scrollbar-width: none;
+    }
+
+    .chat-sidebar__list > * {
+      width: auto;
+    }
+
+    .chat-sidebar__list > :is(.chat-sidebar__message, .chat-sidebar__transcript-search) {
+      padding-inline: 14px;
+    }
+
+    .chat-sidebar__heading {
+      padding: 4px 14px 6px;
+      font-size: var(--type-body);
+    }
+
+    .chat-sidebar__heading .chat-sidebar__icon-button {
+      margin: -12px -10px -12px 0;
+    }
+
+    .chat-sidebar__group .chat-sidebar__group {
+      margin-top: 0;
+    }
+
+    .chat-sidebar__group-row {
+      height: 44px;
+      padding: 0 4px 0 14px;
+    }
+
+    .chat-sidebar__group-name {
+      font-size: var(--type-body);
+    }
+
+    .chat-sidebar__row-menu,
+    .chat-sidebar__group-caret,
+    :is(.chat-sidebar__session-row, .chat-sidebar__group-row):is(:hover, :has(:focus-visible))
+      :is(.chat-sidebar__row-menu, .chat-sidebar__group-caret) {
+      width: 44px;
+      height: 44px;
+      opacity: 1;
+    }
+
+    .chat-sidebar__row-menu > svg {
+      width: 18px;
+      height: 18px;
+    }
+
+    .chat-sidebar__group-caret > svg {
+      width: 15px;
+      height: 15px;
+    }
+
+    .chat-sidebar__session-row {
+      height: 50px;
+      border-radius: var(--radius-float);
+      padding: 0 14px;
+      color: var(--ink);
+    }
+
+    .chat-sidebar__session-row:has(.chat-sidebar__session-place) {
+      height: 62px;
+    }
+
+    .chat-sidebar__session-row:has(.chat-sidebar__group-caret) {
+      padding-right: 2px;
+    }
+
+    .chat-sidebar__session-row:hover {
+      background: transparent;
+    }
+
+    .chat-sidebar__session-row:active,
+    .chat-sidebar__session-row--selected::before {
+      background: var(--ground-2);
+      box-shadow: none;
+    }
+
+    .chat-sidebar__group--raised .chat-sidebar__session + .chat-sidebar__session {
+      margin-top: 8px;
+    }
+
+    .chat-sidebar__group--raised .chat-sidebar__session-row {
+      background: var(--surface);
+      box-shadow: var(--shadow-panel);
+    }
+
+    .chat-sidebar__group--raised .chat-sidebar__session-row:active {
+      background: var(--pressed);
+    }
+
+    .chat-sidebar__session-select {
+      gap: 13px;
+      font: 500 var(--type-title) / 1.5 var(--font-chrome);
+    }
+
+    .chat-sidebar__session-select--nested {
+      padding-left: 31px;
+    }
+
+    .chat-sidebar__session-select:focus-visible::after {
+      border-radius: var(--radius-float);
+    }
+
+    .chat-sidebar__session-place {
+      font-size: var(--type-small);
+      line-height: 1.4;
+    }
+
+    .chat-sidebar__session-tail {
+      margin-left: 12px;
+      font-size: var(--type-small);
+    }
+
+    .chat-sidebar__session-tail > .status-dot--ambient {
+      width: 14px;
+      height: 14px;
+    }
+
+    .chat-sidebar__tag {
+      border-radius: var(--radius-sm);
+      padding: 3px 9px;
+    }
+
+    .chat-sidebar__more {
+      height: 44px;
+      padding: 0 14px;
+      font-size: var(--type-reading);
+    }
+
+    .chat-sidebar__group--project
+      :is(.chat-sidebar__unstarted, .chat-sidebar__more, .chat-sidebar__rename-input) {
+      padding-left: 45px;
+    }
+
+    .chat-sidebar__rename-input {
+      height: 50px;
+      border-radius: var(--radius-float);
+      padding: 0 14px;
+    }
+
+    .popover-sheet.chat-sidebar__display-popover {
+      width: auto;
+    }
+  }
+}

@@ -1,0 +1,102 @@
+/* The browser pane: the address row on the sheet, the live page framed in a well under it. */
+
+@layer components {
+  .browser-panel__navigation {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    padding: 0 8px 4px;
+  }
+
+  .browser-panel__address {
+    min-width: 0;
+    flex: 1;
+    margin-inline-start: 4px;
+  }
+
+  .browser-panel__address > input {
+    font: 400 var(--type-meta) / 1 var(--font-machine);
+  }
+
+  .browser-panel__address > input::placeholder {
+    font: 400 var(--type-body) / 1 var(--font-chrome);
+  }
+
+  .browser-panel__error {
+    flex: none;
+    margin: 0;
+    padding: 4px 20px;
+    color: var(--failure-readable);
+    font: 400 var(--type-small) / 1.45 var(--font-chrome);
+  }
+
+  .browser-panel__body {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    padding: 12px;
+  }
+
+  .browser-panel__stage {
+    position: relative;
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  .browser-panel__frame {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: 100%;
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    box-shadow: var(--shadow-card);
+    cursor: default;
+    object-fit: contain;
+    user-select: none;
+  }
+
+  .browser-panel__frame:focus-visible {
+    outline: 2px solid var(--live);
+    outline-offset: 3px;
+  }
+
+  .browser-panel__frame--closed {
+    opacity: 0.42;
+  }
+
+  .browser-panel__closed {
+    position: absolute;
+    inset: 50% auto auto 50%;
+    margin: 0;
+    border-radius: var(--radius);
+    padding: 8px 12px;
+    background: var(--raised);
+    box-shadow: var(--shadow-float);
+    color: var(--ink);
+    font: 500 var(--type-small) / 1.2 var(--font-chrome);
+    transform: translate(-50%, -50%);
+    white-space: nowrap;
+  }
+
+  .browser-panel__empty {
+    display: grid;
+    width: 100%;
+    place-items: center;
+    color: var(--text-muted);
+    font: 400 var(--type-body) / 1.4 var(--font-chrome);
+    text-align: center;
+  }
+
+  .browser-panel__empty p {
+    margin: 0;
+  }
+}

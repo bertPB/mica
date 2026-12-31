@@ -1,0 +1,11 @@
+<!--
+  The mica mark: a graphite sheet with one corner peeled back over copper. This file is
+  the only copy: the app header, the tab and every PNG export are drawn from it.
+
+  The copper runs in under the cream flap so no graphite shows along the fold.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="mica">
+  <path d="M29 0H99A29 29 0 0 1 128 29V54L54 128H29A29 29 0 0 1 0 99V29A29 29 0 0 1 29 0Z" fill="#4d4640"/>
+  <path d="M128 54V99A29 29 0 0 1 99 128H54L70 100L100 70Z" fill="#b9835a"/>
+  <path d="M128 54L54 128V82A28 28 0 0 1 82 54Z" fill="#eadfd2"/>
+</svg>

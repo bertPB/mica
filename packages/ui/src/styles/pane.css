@@ -1,0 +1,165 @@
+/* What every side pane is built from. The pane header lives in shell.css. */
+@layer components {
+  .pane-toolbar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 12px 8px;
+  }
+
+  .pane-toolbar .field {
+    min-width: 0;
+    flex: 1;
+  }
+
+  /* A group's name, on the line its rows' text starts on. */
+  .pane-group {
+    display: flex;
+    min-height: 30px;
+    flex: none;
+    align-items: center;
+    gap: 7px;
+    margin: 10px 8px 0;
+    padding: 0 12px;
+    color: var(--text-muted);
+    font: 500 var(--type-meta) / 1.3 var(--font-chrome);
+  }
+
+  .pane-group:first-child {
+    margin-top: 0;
+  }
+
+  /* One line of a pane's list. A row that is a button says so itself. */
+  .pane-row {
+    display: flex;
+    width: calc(100% - 16px);
+    min-width: 0;
+    min-height: 34px;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+    margin: 0 8px;
+    border: 0;
+    border-radius: var(--radius);
+    padding: 0 12px;
+    background: transparent;
+    color: var(--ink);
+    font: 400 var(--type-body) / 1.35 var(--font-chrome);
+    text-align: start;
+    transition: background-color var(--motion-fast) linear;
+  }
+
+  @media (max-width: 760px) {
+    .pane-row {
+      min-height: 44px;
+    }
+  }
+
+  /* An item with a line under its name: a pull request, a thread, a service. */
+  .pane-row--item {
+    min-height: 52px;
+    padding-block: 7px;
+  }
+
+  .pane-row--item > svg {
+    width: 18px;
+    height: 18px;
+    flex: none;
+  }
+
+  .pane-row:hover,
+  .pane-row[aria-current="true"],
+  .pane-row[data-selected="true"] {
+    background: var(--select-ground);
+  }
+
+  .pane-row[aria-current="true"],
+  .pane-row[data-selected="true"] {
+    font-weight: 500;
+  }
+
+  .pane-row:focus-visible {
+    outline: 2px solid var(--live);
+    outline-offset: -2px;
+  }
+
+  /* Text a machine wrote: a diff, a terminal, a log, a file. It is inset from the pane's edge. */
+  .pane-well {
+    min-height: 0;
+    margin: 8px;
+    border-radius: var(--radius);
+    background: var(--well);
+    overflow: auto;
+    scrollbar-color: var(--rule-input) transparent;
+    scrollbar-width: thin;
+  }
+
+  /*
+   * The split between a list and the well under it. It has no line of its own: the well's
+   * edge is the split, and a grip shows under the pointer.
+   */
+  .pane-split {
+    position: relative;
+    width: 100%;
+    height: 8px;
+    min-height: 0;
+    flex: 0 0 8px;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    cursor: row-resize;
+    touch-action: none;
+  }
+
+  .pane-split::before {
+    position: absolute;
+    inset-block-start: 3px;
+    inset-inline-start: 50%;
+    width: 36px;
+    height: 3px;
+    border-radius: 999px;
+    background: transparent;
+    content: "";
+    translate: -50% 0;
+    transition: background-color var(--motion-fast) var(--ease-enter);
+  }
+
+  .pane-split:hover::before,
+  .pane-split[data-active="true"]::before {
+    background: var(--rule-input);
+  }
+
+  .pane-split:focus-visible {
+    outline: 2px solid var(--live);
+    outline-offset: -2px;
+  }
+
+  @media (pointer: coarse) {
+    .pane-split::before {
+      background: var(--rule-input);
+    }
+
+    /* A finger's worth of target, over the ends of the list and the well. */
+    .pane-split::after {
+      position: absolute;
+      z-index: 1;
+      inset: -14px 25%;
+      content: "";
+    }
+  }
+
+  .pane-empty {
+    display: flex;
+    flex: 1;
+    min-height: 180px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 24px 24px 60px;
+    text-align: center;
+    font: 400 var(--type-body) / 1.5 var(--font-chrome);
+    color: var(--text-muted);
+  }
+}

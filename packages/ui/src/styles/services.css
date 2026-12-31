@@ -1,0 +1,289 @@
+/*
+ * Services: the header mark, the Services pane, and the transcript row.
+ *
+ * The pane's rows are the shared pane rows with the GitHub pane's name and meta lines
+ * (github.css); this file adds the mark, the status word, the log under the list and the
+ * saved-command form.
+ */
+
+@layer components {
+  /* ---- The header mark ------------------------------------------------------- */
+
+  .services-mark {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 12px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    padding: 4px 9px;
+    background: transparent;
+    color: var(--text-muted);
+    font: 400 var(--type-machine) / 1.2 var(--font-machine);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    transition:
+      background-color var(--motion-fast) var(--ease-enter),
+      color var(--motion-fast) var(--ease-enter);
+  }
+
+  .services-mark:hover,
+  .services-mark:focus-visible,
+  .services-mark[aria-pressed="true"] {
+    background: var(--select-ground);
+    color: var(--ink);
+  }
+
+  .services-mark__group {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .services-mark__dot {
+    --dot-tint: var(--non-text);
+    width: 5px;
+    height: 5px;
+  }
+
+  .services-mark__dot--forwarded {
+    --dot-tint: var(--live);
+  }
+
+  .services-mark__crashed {
+    color: var(--failure-readable);
+  }
+
+  .services-mark__crashed > .services-mark__dot {
+    --dot-tint: var(--failure);
+  }
+
+  /* ---- The pane --------------------------------------------------------------- */
+
+  .services-pane__list {
+    min-height: 0;
+    flex: 0 1 auto;
+    overflow: auto;
+    padding-bottom: 12px;
+  }
+
+  /* With a log open, the list yields the lower part of the pane to it. */
+  .services-pane:has(.services-log) .services-pane__list {
+    max-height: 60%;
+  }
+
+  .services-pane__rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .services-pane__row {
+    cursor: pointer;
+  }
+
+  .services-pane__mark {
+    display: grid;
+    width: 18px;
+    flex: none;
+    place-items: center;
+  }
+
+  /* The row is the tap target, so its title and owner need no 40px touch box of their own. */
+  .services-pane :is(.services-pane__name, .github-item__session) {
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .services-pane__name {
+    border: 0;
+    padding: 0;
+    background: none;
+    font: inherit;
+    font-weight: 500;
+    text-align: start;
+  }
+
+  .services-pane__state {
+    flex: none;
+    color: var(--text-muted);
+    font: 400 var(--type-meta) / 1.2 var(--font-chrome);
+  }
+
+  .services-pane__row[data-tone="failed"] .services-pane__state {
+    color: var(--failure-readable);
+  }
+
+  .services-pane__owner {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+  }
+
+  .services-pane__command {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-muted);
+    font: 400 var(--type-machine) / 1.35 var(--font-machine);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .services-pane__cwd {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .services-pane__actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+  }
+
+  @media (hover: hover) {
+    .services-pane__quiet {
+      opacity: 0;
+    }
+
+    .services-pane__saved:is(:hover, :focus-within) .services-pane__quiet {
+      opacity: 1;
+    }
+  }
+
+  .services-pane__action-error,
+  .services-log__error {
+    margin: 0;
+    color: var(--failure-readable);
+    font: 400 var(--type-meta) / 1.4 var(--font-chrome);
+    overflow-wrap: anywhere;
+  }
+
+  .services-log > .services-pane__action-error {
+    padding: 0 20px 8px;
+  }
+
+  .services-pane__error {
+    margin: 8px 20px 0;
+    border: 0;
+    padding: 0;
+    background: none;
+    color: var(--failure-readable);
+    font: 400 var(--type-meta) / 1.4 var(--font-chrome);
+    text-align: start;
+  }
+
+  .services-form {
+    display: grid;
+    gap: 12px;
+    margin: 0 20px 12px;
+  }
+
+  .services-form__label {
+    display: grid;
+    gap: 6px;
+    color: var(--text-muted);
+    font: 500 var(--type-meta) / 1.3 var(--font-chrome);
+  }
+
+  .services-form__label > .field {
+    font-weight: 400;
+  }
+
+  .services-form__label textarea {
+    resize: vertical;
+    font-size: var(--type-meta);
+  }
+
+  .services-form__actions {
+    display: flex;
+    gap: 6px;
+  }
+
+  /* ---- The log ---------------------------------------------------------------- */
+
+  /* The list above scrolls on its own, so a hairline is where the two meet. */
+  .services-log {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+    border-top: 1px solid var(--rule-subtle);
+  }
+
+  .services-log__head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 12px 8px 20px;
+  }
+
+  .services-log__body {
+    flex: 1;
+    margin-top: 0;
+    padding: 10px 12px 14px;
+    color: var(--text-muted);
+    font: 400 var(--type-meta) / 1.6 var(--font-machine);
+  }
+
+  .services-log__line {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .services-log__line:last-child {
+    color: var(--ink);
+  }
+
+  .services-log__line[data-tone="error"] {
+    color: var(--failure-readable);
+  }
+
+  .services-log__line mark {
+    border-radius: var(--radius-sm);
+    background: var(--hit-ground);
+    color: var(--ink);
+  }
+
+  .services-log__none {
+    margin: 0;
+    color: var(--text-quiet);
+    font-family: var(--font-chrome);
+  }
+
+  /* ---- The transcript row ----------------------------------------------------- */
+
+  .service-card__row {
+    width: 100%;
+    border: 0;
+    background: none;
+    font-family: inherit;
+    text-align: start;
+  }
+
+  .service-card__row:disabled {
+    cursor: default;
+  }
+
+  .service-card__glyph {
+    flex: none;
+    color: var(--text-quiet);
+  }
+
+  .service-card__verb {
+    font-family: var(--font-chrome);
+  }
+
+  .service-card[data-tone="failed"] .service-card__state {
+    color: var(--failure-readable);
+  }
+
+  @media (max-width: 760px) {
+    /* The log takes the list's place there, so nothing stands above it. */
+    .services-log {
+      border-top: 0;
+    }
+  }
+}

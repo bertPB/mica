@@ -1,0 +1,22 @@
+diff --git a/index.ts b/index.ts
+index 09bba8edeaf4c9550e450716e932562e4f464511..76402357e84afe75305c1271dce4b517ed843f01 100644
+--- a/index.ts
++++ b/index.ts
+@@ -1429,6 +1429,17 @@ export default function (pi: ExtensionAPI) {
+ 				queryCount: opts.queryList.length,
+ 				successfulQueries: sc,
+ 				totalResults: tr,
++				// Which provider answered, and what it cited. Both are already known here
++				// and were dropped on this path: `provider` only reached the text when the
++				// curator ran, and sources never left `content`. A client that renders the
++				// result rather than printing it needs them as data. The answer is left
++				// out on purpose, because it is already in `content` and copying it here
++				// would put every search into the transcript twice.
++				queryDetails: opts.results.map(({ query, provider, results }) => ({
++					query,
++					provider: provider ?? null,
++					sources: results.map(({ title, url }) => ({ title, url })),
++				})),
+ 				includeContent: opts.includeContent,
+ 				fetchId,
+ 				fetchUrls: isBackgroundFetch ? opts.urls : undefined,

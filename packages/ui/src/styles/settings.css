@@ -1,0 +1,1093 @@
+/*
+ * What a settings card holds: one card per section, rows of label and control ruled by a
+ * hairline, list rows, and the well an open row or an editor drops into. The page, the
+ * nav and the phone sheet around the cards live in settings-page.css.
+ */
+
+@layer components {
+  .settings-section {
+    border-radius: var(--radius-card);
+    padding: 18px 22px 8px;
+    background: var(--surface);
+    box-shadow: var(--shadow-panel);
+
+    --well: var(--well-card);
+  }
+
+  .settings-section + .settings-section {
+    margin-top: 14px;
+  }
+
+  .settings-section__head {
+    display: flex;
+    min-height: 28px;
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 6px;
+  }
+
+  .settings-section__text {
+    min-width: 0;
+  }
+
+  .settings-section__title {
+    margin: 0;
+    color: var(--ink);
+    font: 600 var(--type-section) / 1.4 var(--font-chrome);
+  }
+
+  .settings-section__description {
+    max-width: 62ch;
+    margin: 2px 0 6px;
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.5 var(--font-chrome);
+  }
+
+  .settings-section__actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+  }
+
+  .settings-section__actions > .btn {
+    height: 28px;
+  }
+
+  .settings-section__actions > .btn[data-size="icon"] {
+    width: 28px;
+  }
+
+  /* The hairline goes between two rows and never above the first. */
+  :is(
+    .settings-row,
+    .settings-item,
+    .settings-roles__row,
+    .mcp-settings__server,
+    .marketplace-settings__group,
+    .marketplace-settings__plugin
+  )
+  + :is(
+    .settings-row,
+    .settings-item,
+    .settings-roles__row,
+    .mcp-settings__server,
+    .marketplace-settings__group,
+    .marketplace-settings__plugin
+  ) {
+    border-top: 1px solid var(--rule-subtle);
+  }
+
+  .settings-roles__row--head + .settings-roles__row {
+    border-top: 0;
+  }
+
+  .settings-row {
+    display: flex;
+    min-height: 52px;
+    align-items: center;
+    gap: 20px;
+    padding: 8px 0;
+  }
+
+  .settings-row--stacked {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding-bottom: 14px;
+  }
+
+  .settings-row--stacked > .settings-row__control {
+    display: block;
+    margin-left: 0;
+  }
+
+  .settings-row__text {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .settings-row__label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    color: var(--ink);
+    font: 400 var(--type-body) / 1.4 var(--font-chrome);
+  }
+
+  .settings-row__help {
+    max-width: 62ch;
+    margin: 2px 0 0;
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.5 var(--font-chrome);
+  }
+
+  .settings-row__control {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+  }
+
+  .settings-row .segmented-control {
+    width: 264px;
+  }
+
+  .settings-row .segmented-control__cell {
+    flex: 1 1 0;
+  }
+
+  .settings-row__value {
+    color: var(--text-secondary);
+    font: 400 var(--type-small) / 1.4 var(--font-machine);
+  }
+
+  .settings-row__field {
+    width: 220px;
+  }
+
+  .settings-row__field--number {
+    width: 180px;
+  }
+
+  .settings-row__field--number > input {
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+
+  .settings-row__field--number > span {
+    color: var(--text-muted);
+    font-size: var(--type-small);
+  }
+
+  .settings-row__reset {
+    width: 28px;
+    height: 28px;
+  }
+
+  :where(.settings-section) :where(code, kbd) {
+    font-family: var(--font-machine);
+    font-size: 0.92em;
+  }
+
+  /* A native select drawn as a field, with its caret in the field's own glyph place. */
+  .settings-select {
+    position: relative;
+    min-width: 180px;
+    padding: 0;
+    cursor: pointer;
+  }
+
+  .field.settings-select > select {
+    height: 100%;
+    appearance: none;
+    padding: 0 32px 0 12px;
+    color: var(--ink);
+    font: 400 var(--type-body) / 1.2 var(--font-chrome);
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+
+  .field.settings-select > svg {
+    position: absolute;
+    right: 11px;
+    width: 13px;
+    height: 13px;
+    color: var(--text-muted);
+    pointer-events: none;
+  }
+
+  /* This PC: folders are Windows paths, so they read as machine text. */
+  .field.settings-select.pc-settings__select > select {
+    max-width: 280px;
+    font: 400 var(--type-small) / 1.2 var(--font-machine);
+  }
+
+  .pc-settings__glyph {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    color: var(--text-muted);
+  }
+
+  /* A state in a word. Only trouble is coloured; a settled state stays quiet. */
+  .settings-badge {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.3 var(--font-chrome);
+    white-space: nowrap;
+  }
+
+  .settings-badge[data-tone="warn"] {
+    color: var(--rust-readable);
+  }
+
+  .settings-badge[data-tone="bad"] {
+    color: var(--failure-readable);
+  }
+
+  /* The accent, as four labelled chips. */
+  .settings-swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .settings-swatch {
+    display: flex;
+    height: 34px;
+    align-items: center;
+    gap: 8px;
+    border: 0;
+    border-radius: var(--radius);
+    padding: 0 12px 0 9px;
+    background: transparent;
+    color: var(--text-secondary);
+    font: 400 var(--type-body) / 1 var(--font-chrome);
+    transition:
+      background-color var(--motion-fast) var(--ease-enter),
+      color var(--motion-fast) var(--ease-enter);
+  }
+
+  .settings-swatch::before {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    border-radius: var(--radius-sm);
+    background: var(--settings-swatch);
+    content: "";
+  }
+
+  .settings-swatch:hover {
+    background: var(--select-ground);
+    color: var(--ink);
+  }
+
+  .settings-swatch[aria-pressed="true"] {
+    background: var(--raised);
+    box-shadow: var(--shadow-chip);
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  /* A list row: a provider, a server, a skill, a subagent, a plugin, a folder. */
+  .settings-item {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    width: 100%;
+    min-height: 52px;
+    align-items: center;
+    gap: 14px;
+    border: 0;
+    border-radius: 0;
+    padding: 8px 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+  }
+
+  /* The tint sits inside the hairlines, so the rules stay one straight line. */
+  .settings-item--button::before {
+    position: absolute;
+    z-index: -1;
+    inset: 4px -10px;
+    border-radius: var(--radius);
+    content: "";
+    transition: background-color var(--motion-fast) linear;
+  }
+
+  .settings-item--button:hover::before,
+  .settings-item--button[aria-pressed="true"]::before {
+    background: var(--select-ground);
+  }
+
+  .settings-item--button:focus-visible {
+    outline: 0;
+  }
+
+  .settings-item--button:focus-visible::before {
+    outline: 2px solid var(--live);
+    outline-offset: -2px;
+  }
+
+  .settings-item--button:disabled {
+    cursor: default;
+  }
+
+  .settings-item--button:disabled::before {
+    background: transparent;
+  }
+
+  summary.settings-item {
+    cursor: pointer;
+    list-style: none;
+  }
+
+  summary.settings-item::-webkit-details-marker {
+    display: none;
+  }
+
+  .settings-item__main {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .settings-item__title {
+    margin: 0;
+    overflow-wrap: anywhere;
+    color: var(--ink);
+    font: 500 var(--type-body) / 1.4 var(--font-chrome);
+  }
+
+  .settings-item__title--machine {
+    font: 500 var(--type-small) / 1.45 var(--font-machine);
+  }
+
+  .settings-item__sub {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.45 var(--font-chrome);
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .settings-item__sub--machine {
+    font: 400 var(--type-meta) / 1.5 var(--font-machine);
+    overflow-wrap: anywhere;
+    -webkit-line-clamp: 1;
+  }
+
+  .settings-item__side {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 12px;
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.3 var(--font-chrome);
+  }
+
+  .settings-item__side > svg {
+    flex: none;
+  }
+
+  /* An open row, a sign-in or a form, cut into the card under what it belongs to. */
+  .settings-well {
+    display: grid;
+    min-width: 0;
+    gap: 10px;
+    margin: 2px 0 12px;
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    background: var(--well-card);
+    color: var(--text-secondary);
+    font: 400 var(--type-small) / 1.5 var(--font-chrome);
+    overflow-wrap: anywhere;
+
+    --well: var(--surface);
+  }
+
+  .settings-well p {
+    margin: 0;
+  }
+
+  .settings-well > .btn {
+    justify-self: start;
+  }
+
+  .settings-well a {
+    color: var(--live-readable);
+  }
+
+  .settings-facts {
+    display: grid;
+    grid-template-columns: minmax(96px, max-content) minmax(0, 1fr);
+    gap: 4px 16px;
+    margin: 0;
+  }
+
+  .settings-facts > div {
+    display: contents;
+  }
+
+  .settings-facts dt {
+    color: var(--text-muted);
+  }
+
+  .settings-facts dd {
+    margin: 0;
+    color: var(--ink);
+  }
+
+  .settings-facts ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .settings-well code {
+    font: 400 var(--type-meta) / 1.6 var(--font-machine);
+  }
+
+  /* A quiet line under a section head: the list is not in effect yet, or what changed. */
+  .settings-notice,
+  .marketplace-settings__notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    margin: 0 0 6px;
+    color: var(--text-secondary);
+    font: 400 var(--type-small) / 1.5 var(--font-chrome);
+  }
+
+  .settings-dialog__empty,
+  .settings-dialog__loading {
+    display: flex;
+    min-height: 52px;
+    align-items: center;
+    margin: 0;
+    color: var(--text-muted);
+    font: 400 var(--type-body) / 1.45 var(--font-chrome);
+  }
+
+  .settings-dialog__error,
+  .settings-page__error {
+    margin: 2px 0 8px;
+    color: var(--failure-readable);
+    font: 400 var(--type-small) / 1.5 var(--font-chrome);
+    overflow-wrap: anywhere;
+  }
+
+  .settings-well .settings-dialog__error {
+    margin: 0;
+  }
+
+  /* An editor: labelled fields over a row of actions. */
+  .settings-editor {
+    display: grid;
+    min-width: 0;
+    gap: 14px;
+  }
+
+  .settings-dialog__skills.settings-editor {
+    padding-bottom: 14px;
+  }
+
+  .settings-editor--nested {
+    margin-top: 4px;
+    border-top: 1px solid var(--rule-subtle);
+    padding: 16px 0 14px;
+  }
+
+  .settings-editor__head {
+    display: flex;
+    min-width: 0;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .settings-editor__head > h3,
+  .settings-editor__title {
+    margin: 0;
+    color: var(--ink);
+    font: 600 var(--type-title) / 1.35 var(--font-chrome);
+  }
+
+  .settings-editor__head > code {
+    overflow: hidden;
+    color: var(--text-muted);
+    font: 400 var(--type-meta) / 1.4 var(--font-machine);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .settings-editor__note {
+    color: var(--text-muted);
+  }
+
+  .settings-editor__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 12px;
+  }
+
+  .settings-editor__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .settings-editor__actions > .btn[data-variant="destroy"] {
+    margin-right: auto;
+  }
+
+  .settings-editor__code,
+  .mcp-settings pre {
+    max-height: 240px;
+    margin: 0;
+    overflow: auto;
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
+    background: var(--well);
+    color: var(--text-secondary);
+    font: 400 var(--type-meta) / 1.5 var(--font-machine);
+    white-space: pre;
+  }
+
+  .settings-field {
+    display: grid;
+    min-width: 0;
+    gap: 6px;
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.4 var(--font-chrome);
+  }
+
+  .settings-field--wide {
+    grid-column: 1 / -1;
+  }
+
+  .settings-field__machine > :is(input, textarea, select) {
+    font-family: var(--font-machine);
+    font-size: var(--type-small);
+  }
+
+  .settings-checks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 4px;
+  }
+
+  .settings-checks > .checkbox {
+    width: auto;
+    padding: 6px 10px 6px 8px;
+  }
+
+  /* Add provider: a search and the providers not signed in yet. */
+  .settings-add {
+    overflow: hidden;
+  }
+
+  .settings-add__panel {
+    gap: 6px;
+    padding: 10px;
+  }
+
+  .settings-add__list {
+    display: flex;
+    max-height: 232px;
+    flex-direction: column;
+    overflow: auto;
+  }
+
+  .settings-add__empty {
+    margin: 0;
+    padding: 8px;
+    color: var(--text-muted);
+  }
+
+  .settings-candidate {
+    display: flex;
+    min-height: 38px;
+    align-items: center;
+    gap: 10px;
+    border-radius: var(--radius);
+    padding: 0 4px 0 10px;
+  }
+
+  .settings-candidate:hover {
+    background: var(--select-ground);
+  }
+
+  .settings-candidate__name {
+    color: var(--ink);
+    font: 500 var(--type-body) / 1.3 var(--font-chrome);
+  }
+
+  .settings-candidate__id {
+    flex: 1;
+    color: var(--text-muted);
+    font: 400 var(--type-meta) / 1.3 var(--font-machine);
+  }
+
+  @media (hover: hover) {
+    .settings-candidate > .btn {
+      opacity: 0;
+    }
+
+    .settings-candidate:hover > .btn,
+    .settings-candidate > .btn:focus-visible {
+      opacity: 1;
+    }
+  }
+
+  .settings-login__actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  /* Model roles: a small table with the column names over it. */
+  .settings-roles__row {
+    display: grid;
+    min-height: 52px;
+    grid-template-columns: 150px minmax(0, 1fr) 130px 30px;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 0;
+  }
+
+  .settings-roles__row--head {
+    min-height: 0;
+    padding: 4px 0 2px;
+    color: var(--text-muted);
+    font: 500 var(--type-meta) / 1.2 var(--font-chrome);
+  }
+
+  .settings-roles__row .settings-select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .settings-roles__name {
+    min-width: 0;
+    height: 36px;
+    border: 0;
+    border-radius: var(--radius);
+    margin-left: -10px;
+    padding: 0 10px;
+    background: transparent;
+    color: var(--ink);
+    font: 400 var(--type-small) / 36px var(--font-machine);
+    outline: 0;
+    transition: background-color var(--motion-fast) linear;
+  }
+
+  input.settings-roles__name:hover,
+  input.settings-roles__name:focus {
+    background: var(--well);
+  }
+
+  .settings-roles__new-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 2px 0 12px;
+  }
+
+  .settings-roles__new-actions > .settings-roles__error {
+    margin-right: auto;
+  }
+
+  .settings-roles__error {
+    margin: 0 0 8px;
+    color: var(--failure-readable);
+    font: 400 var(--type-small) / 1.45 var(--font-chrome);
+  }
+
+  /* One provider's models in the picker, under its name. */
+  .settings-mgroup__head {
+    display: flex;
+    min-height: 30px;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 12px;
+  }
+
+  .settings-mgroup__head > h3 {
+    margin: 0;
+    color: var(--text-muted);
+    font: 500 var(--type-meta) / 1.3 var(--font-chrome);
+  }
+
+  .settings-mgroup .settings-select {
+    min-width: 120px;
+  }
+
+  .settings-dialog__skills-status {
+    margin: 0 0 6px;
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.5 var(--font-chrome);
+    overflow-wrap: anywhere;
+  }
+
+  .settings-dialog__skills-status:empty {
+    display: none;
+  }
+
+  /* MCP servers. */
+  .mcp-settings__search {
+    margin: 2px 0 6px;
+  }
+
+  .mcp-settings__list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /*
+   * The state, said in a word. Only the two that ask for something are coloured:
+   * `cached` and `not-connected` are ordinary, and colouring them would spend the
+   * reader's attention on rows that need none.
+   */
+  .mcp-settings__status--good {
+    color: var(--success-readable);
+  }
+
+  .mcp-settings__status--warn {
+    color: var(--rust-readable);
+  }
+
+  .mcp-settings__status--bad {
+    color: var(--failure-readable);
+  }
+
+  .mcp-settings__status--muted {
+    color: var(--text-muted);
+  }
+
+  .mcp-settings__meaning {
+    color: var(--text-secondary);
+  }
+
+  .mcp-settings__hint,
+  .mcp-settings__log-empty {
+    color: var(--text-muted);
+  }
+
+  .mcp-settings__log {
+    display: flex;
+    max-height: 220px;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    overflow-y: auto;
+    border-radius: var(--radius-sm);
+    padding: 8px 10px;
+    background: var(--well);
+    list-style: none;
+    font: 400 var(--type-meta) / 1.5 var(--font-machine);
+  }
+
+  .mcp-settings__log-line {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 10px;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .mcp-settings__log-line time {
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mcp-settings__log-line--warning span {
+    color: var(--rust-readable);
+  }
+
+  .mcp-settings__log-line--error span {
+    color: var(--failure-readable);
+  }
+
+  .mcp-settings__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .mcp-settings__problems {
+    margin: 4px 0 10px;
+  }
+
+  .mcp-settings__problems ul {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .mcp-settings__problems li {
+    display: grid;
+    gap: 2px;
+  }
+
+  .mcp-settings__problems h3,
+  .mcp-settings__subheading {
+    margin: 4px 0 0;
+    color: var(--text-muted);
+    font: 500 var(--type-meta) / 1.3 var(--font-chrome);
+  }
+
+  .mcp-settings__path {
+    color: var(--text-muted);
+    font: 400 var(--type-meta) / 1.5 var(--font-machine);
+    overflow-wrap: anywhere;
+  }
+
+  .mcp-settings__source {
+    display: grid;
+    min-width: 0;
+    gap: 4px;
+  }
+
+  .mcp-settings__source + .mcp-settings__source {
+    margin-top: 6px;
+  }
+
+  .mcp-settings__source-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .mcp-settings__wins {
+    flex: none;
+    color: var(--ink);
+    font: 500 var(--type-meta) / 1.5 var(--font-chrome);
+  }
+
+  .mcp-settings__unlink {
+    justify-self: start;
+  }
+
+  .mcp-settings summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-block: 2px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .mcp-settings summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .mcp-settings summary::before {
+    width: 6px;
+    height: 6px;
+    flex: none;
+    border-right: 1px solid currentColor;
+    border-bottom: 1px solid currentColor;
+    content: "";
+    transform: rotate(-45deg);
+    transition: transform var(--motion-pop) var(--ease-spring);
+  }
+
+  .mcp-settings details[open] > summary::before {
+    transform: rotate(45deg);
+  }
+
+  .mcp-settings details > pre {
+    margin-top: 6px;
+  }
+
+  .mcp-settings__editor {
+    display: grid;
+    min-width: 0;
+    gap: 12px;
+    padding-top: 6px;
+  }
+
+  .mcp-settings__field {
+    display: grid;
+    grid-template-columns: 104px minmax(0, 1fr);
+    align-items: start;
+    gap: 10px;
+  }
+
+  .mcp-settings__field > label {
+    padding-top: 9px;
+    color: var(--text-secondary);
+    font: 400 var(--type-meta) / 1.5 var(--font-machine);
+  }
+
+  .mcp-settings__field-control {
+    display: grid;
+    min-width: 0;
+    gap: 4px;
+  }
+
+  .mcp-settings__field-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .mcp-settings__field-actions:empty {
+    display: none;
+  }
+
+  /* Marketplace: each marketplace a row, its plugins under it. */
+  .marketplace-settings__header h3 {
+    margin: 0;
+  }
+
+  .marketplace-settings__row {
+    padding-left: 16px;
+  }
+
+  .marketplace-settings__row > svg {
+    flex: none;
+    color: var(--text-muted);
+    transition: rotate var(--motion-pop) var(--ease-spring);
+  }
+
+  .marketplace-settings__plugin[open] > summary > svg {
+    rotate: 90deg;
+  }
+
+  .marketplace-settings__version {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .marketplace-settings__version code {
+    font: 400 var(--type-meta) / 1.6 var(--font-chrome);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .marketplace-settings__catalog-version {
+    color: var(--text-muted);
+  }
+
+  .marketplace-settings time {
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (max-width: 760px) {
+    .settings-section {
+      padding: 16px 16px 6px;
+    }
+
+    .settings-row {
+      flex-wrap: wrap;
+      gap: 8px 16px;
+    }
+
+    .settings-row:has(.switch) {
+      flex-wrap: nowrap;
+    }
+
+    .settings-row__text {
+      flex: 1 1 auto;
+    }
+
+    .settings-item:not(.settings-item--button) {
+      flex-wrap: wrap;
+      row-gap: 0;
+    }
+
+    .settings-item:not(.settings-item--button) > .settings-item__main {
+      flex-basis: 130px;
+    }
+
+    .settings-item:not(.settings-item--button) > .settings-item__side {
+      margin-left: auto;
+    }
+
+    .settings-row__control {
+      min-width: 0;
+      max-width: 100%;
+      flex: 0 1 auto;
+    }
+
+    .settings-row .segmented-control {
+      max-width: 100%;
+    }
+
+    .settings-row__control:has(.switch) {
+      flex: none;
+    }
+
+    .settings-row__control:has(> .settings-swatches) {
+      flex-basis: 100%;
+    }
+
+    .settings-swatches {
+      display: grid;
+      width: 100%;
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .settings-row__field,
+    .settings-row__field--number {
+      width: 100%;
+    }
+
+    .settings-roles__name {
+      font-size: var(--type-head);
+    }
+
+    .settings-section__head {
+      flex-wrap: wrap;
+    }
+
+    .settings-editor__grid,
+    .settings-facts {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .settings-facts dd + dt {
+      margin-top: 6px;
+    }
+
+    .settings-roles__row {
+      grid-template-columns: minmax(0, 1fr) 110px 30px;
+    }
+
+    .settings-roles__row > :nth-child(2) {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+
+    .settings-roles__row--head {
+      display: none;
+    }
+
+    .mcp-settings__field {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 4px;
+    }
+
+    .mcp-settings__field > label {
+      padding-top: 0;
+    }
+
+    .marketplace-settings__row {
+      padding-left: 0;
+    }
+  }
+
+  /* The touch minimum would make a switch a 40px disc; its row is the target. */
+  @media (pointer: coarse) {
+    .settings-section .switch {
+      min-width: 38px;
+      min-height: 22px;
+    }
+  }
+}

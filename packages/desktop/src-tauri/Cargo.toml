@@ -1,0 +1,45 @@
+[package]
+name = "mica-desktop"
+version = "0.0.0"
+description = "mica desktop app"
+edition = "2021"
+rust-version = "1.82"
+publish = false
+
+[lib]
+name = "mica_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.6.3", features = [] }
+
+[dependencies]
+mica-pc = { path = "../pc" }
+tauri = { version = "2.11.5", features = [] }
+tauri-plugin-deep-link = "2.4.9"
+tauri-plugin-notification = "2.4.0"
+tauri-plugin-opener = "2.5.4"
+tauri-plugin-window-state = "2.4.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+tokio = { version = "1", features = ["net", "io-util", "sync", "time", "rt", "macros"] }
+tokio-tungstenite = { version = "0.28", features = ["native-tls"] }
+futures-util = { version = "0.3", features = ["sink"] }
+# Only used to ask a server what is wrong when the page cannot see it. Tauri already
+# compiles reqwest, so this adds a TLS backend and little else. `native-tls` uses the
+# system store, which means a certificate the machine already trusts works here too.
+reqwest = { version = "0.13", default-features = false, features = ["native-tls"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
+tauri-plugin-single-instance = { version = "2.4.3", features = ["deep-link"] }
+
+[target.'cfg(windows)'.dependencies]
+tauri-plugin-decorum = "=1.1.1"
+
+# A desktop build with debug symbols is large and slow to start. Keep release lean.
+[profile.release]
+codegen-units = 1
+lto = true
+panic = "abort"
+strip = true

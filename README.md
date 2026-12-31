@@ -1,0 +1,168 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/header-dark.svg">
+    <img src="docs/images/header-light.svg" alt="mica" width="100%">
+  </picture>
+</p>
+
+<p align="center">
+  <b>A web UI and server for the <a href="https://github.com/earendil-works/pi">Pi coding agent</a>.</b><br>
+  The agents run on your server. You work with them from a browser, a desktop app or your phone.
+</p>
+
+<p align="center">
+  <a href="#what-it-does">What it does</a> ·
+  <a href="#how-it-fits-together">How it fits together</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#documentation">Documentation</a>
+</p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/project-dark.png">
+  <img src="docs/images/project-light.png" alt="A project in mica. The conversation in the middle has started three threads. The pane on the right lists them: one waits for an answer, one is working and one is done." width="100%">
+</picture>
+
+## What it does
+
+### <picture><img src="docs/images/icons/projects.svg" alt="" width="24" height="24" align="absmiddle"></picture> Projects with parallel threads
+
+You tell the project conversation what you want. It starts a thread for each piece of work,
+passes on your follow-ups and reports the results. Every thread is a conversation you can open,
+with its own git worktree and branch. Three work at the same time, and the rest wait their turn.
+
+### <picture><img src="docs/images/icons/machines.svg" alt="" width="24" height="24" align="absmiddle"></picture> Work on your Windows PCs
+
+Pair a PC, and a session or project can use its files and shell once you approve that. A thread
+in a project can use several machines. In the picture it builds on one PC, copies the result to a
+test machine and runs it there. The PC needs the desktop app, or `mica-runner`, which has no window.
+A script sets up a Windows virtual machine where agents can also
+[see and operate the screen](docs/desktop.md#the-screen-of-a-vm), so they leave your own screen and
+mouse alone.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/machines-dark.png">
+  <img src="docs/images/machines-light.png" alt="A thread that builds an app on the PC WORKBENCH, copies it to TEST-VM and runs a check there." width="100%">
+</picture>
+
+### <picture><img src="docs/images/icons/artifacts.svg" alt="" width="24" height="24" align="absmiddle"></picture> Artifacts
+
+Ask for a mockup, diagram or document and it opens next to the conversation. An artifact can hold
+several variations, and earlier versions stay available. Comment on one, tell the agent which
+variation to use, or share a frozen copy through a public link.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/artifact-dark.png">
+  <img src="docs/images/artifact-light.png" alt="A thread asks which of two mockups to build. The first one, a sowing calendar, is open in the pane next to it." width="100%">
+</picture>
+
+### <picture><img src="docs/images/icons/phone.svg" alt="" width="24" height="24" align="absmiddle"></picture> On your phone
+
+The same UI has a phone layout and can be added to the home screen. Read along, answer a question
+or start something new.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/phone-project-dark.png">
+    <img src="docs/images/phone-project-light.png" alt="The project conversation on a phone" width="31%">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/phone-question-dark.png">
+    <img src="docs/images/phone-question-light.png" alt="Answering an agent's question on a phone" width="31%">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/phone-chat-dark.png">
+    <img src="docs/images/phone-chat-light.png" alt="A conversation in Chat on a phone" width="31%">
+  </picture>
+</p>
+
+### And also
+
+<picture><img src="docs/images/icons/chat.svg" alt="" width="20" height="20" align="absmiddle"></picture> **Chat** is a separate space for questions that have nothing to do with a repository. It has its own conversations, projects and memory.
+
+<picture><img src="docs/images/icons/plan.svg" alt="" width="20" height="20" align="absmiddle"></picture> **Plan mode** settles the approach first. The agent writes a plan you can discuss, edit and start.
+
+<picture><img src="docs/images/icons/browser.svg" alt="" width="20" height="20" align="absmiddle"></picture> **A browser for the agent**, on the server. You can watch its pages, and click and type in them.
+
+<picture><img src="docs/images/icons/changes.svg" alt="" width="20" height="20" align="absmiddle"></picture> **Changes, files and terminals** open next to the conversation. Review a diff, commit and push.
+
+<picture><img src="docs/images/icons/github.svg" alt="" width="20" height="20" align="absmiddle"></picture> **GitHub:** the agent can wait for the checks of a pull request and carry on when they finish.
+
+<picture><img src="docs/images/icons/helpers.svg" alt="" width="20" height="20" align="absmiddle"></picture> **Helpers:** see which agents your agent started, and read what each of them did.
+
+<picture><img src="docs/images/icons/connections.svg" alt="" width="20" height="20" align="absmiddle"></picture> **Skills, MCP servers and plugins** from Claude Code marketplaces extend what the agent can do.
+
+## How it fits together
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/parts-dark.svg">
+    <img src="docs/images/parts-light.svg" alt="A browser, a phone and the desktop app connect to the mica server. The server runs the Pi agents and holds the repositories. A Windows PC with the desktop app and a Windows VM with mica-runner connect to the same server." width="640">
+  </picture>
+</p>
+
+Pi has no server of its own. mica adds one, and the agents keep working when you close the
+browser. PCs connect to the server too, and run only the commands and file operations of the
+sessions and projects you allowed there. [More on the design](docs/architecture.md).
+
+## Quick start
+
+You need [Bun](https://bun.sh) 1.3.14 or newer and an account or API key for a model provider.
+Pi itself is installed along with the other dependencies. The server is developed and used on Linux.
+macOS is untested, and on Windows the server needs WSL or Docker.
+
+```bash
+git clone https://github.com/bertPB/mica.git
+cd mica
+bun install
+bun run build
+bun run start --open
+```
+
+This opens mica at `http://127.0.0.1:30141` and pairs your browser with it. In
+**Settings > Models & providers**, add a provider and sign in. Then choose a folder and a model, and
+describe the work.
+
+Signing in with a Claude account uses Pi's own login, and what you use through it is charged as extra
+usage, not to your Claude plan. What Anthropic
+[supports in other applications](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use)
+is an API key: set `ANTHROPIC_API_KEY` when you start the server.
+
+From there you can:
+
+- [run it in Docker](docs/docker.md) on a server or NAS, and reach it from your phone;
+- [build the desktop app](docs/desktop.md) for macOS, Linux or Windows;
+- [install `mica-runner`](docs/desktop.md#mica-runner-a-pc-without-the-app) on a Windows PC without
+  the app;
+- [set up a Windows VM](packages/desktop/vm/README.md) for agents.
+
+> [!IMPORTANT]
+> A paired device has full access: it can run commands on the server and read the credentials
+> there. Agents do not ask before they act unless you turn approvals on. Read
+> [Before you expose this](docs/docker.md#before-you-expose-this) before you make the server
+> reachable from outside.
+
+mica is early, but usable. It is made for one person's daily work, and has no user accounts or
+roles.
+
+## Documentation
+
+- [Using mica](docs/using-mica.md): sessions, worktrees, plan mode, artifacts, memory and the panes
+- [Projects](docs/projects.md): threads, PCs and project files, in Code and in Chat
+- [Settings](docs/settings.md): skills, marketplaces, MCP servers and request limits
+- [Running mica](docs/running.md): commands, pairing, and a separate server and UI
+- [Docker](docs/docker.md): installing, reverse proxy, credentials, backups and troubleshooting
+- [Desktop app and mica-runner](docs/desktop.md): building, pairing and working on a PC
+- [Architecture](docs/architecture.md): processes, authentication, storage and packages
+- [Development](docs/development.md): development servers and tests
+- [Security](SECURITY.md): how to report a problem
+
+## License and credits
+
+[MIT](LICENSE). Portions of `packages/ui` derive from
+[OpenChamber](https://github.com/openchamber/openchamber), and the session-title worker is adapted
+from [oh-my-pi](https://github.com/can1357/oh-my-pi). Both are MIT licensed; see [NOTICE](NOTICE),
+[LICENSE-OpenChamber](LICENSE-OpenChamber) and [LICENSE-OhMyPi-Tiny](LICENSE-OhMyPi-Tiny). mica is
+a separate project, not affiliated with or endorsed by either.
+
+The icons are from [Phosphor](https://phosphoricons.com) (MIT), and the typeface is
+[Geologica](https://github.com/googlefonts/geologica) (SIL Open Font License).

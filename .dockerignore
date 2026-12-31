@@ -1,0 +1,22 @@
+# Everything the image builds for itself, or must never see.
+node_modules
+**/node_modules
+packages/ui/dist
+.git
+.gitignore
+.spike-scratch
+.playwright-cli
+.impeccable
+data
+workspace
+docs
+# The Rust source of the desktop app and mica-runner, and icons. The server image never
+# builds them. The package.json is not excluded, because the frozen install needs to see it.
+packages/desktop/src-tauri
+packages/desktop/pc
+packages/desktop/runner
+*.log
+*:Zone.Identifier
+Dockerfile
+docker-compose.yml
+.dockerignore

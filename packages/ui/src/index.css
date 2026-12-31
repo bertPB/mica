@@ -1,0 +1,391 @@
+/*
+ * Entry stylesheet.
+ *
+ * Layer order is declared once, up front, so a component rule never loses to a base
+ * rule because of import order. `base` holds the reset, the element defaults and the
+ * few primitives every surface shares; `components` holds one file per surface.
+ *
+ * There is no CSS framework here. The reset below is deliberate and small: the rules
+ * a browser gets wrong or inconsistent, and nothing else.
+ */
+@layer base, vendor, components;
+
+/*
+ * Every @import stays below the layer line and above the first style rule. A build
+ * drops an @import that sits above the layer line, and the app then loads with no
+ * styles at all. KaTeX ships the maths font faces and the maths glyph rules.
+ */
+@import "katex/dist/katex.min.css";
+@import "@fontsource-variable/geologica";
+/* Keep xterm's default black viewport below the app's terminal theme. */
+@import "@xterm/xterm/css/xterm.css" layer(vendor);
+@import "./styles/tokens.css";
+@import "./styles/controls.css";
+@import "./styles/modal.css";
+@import "./styles/popover.css";
+@import "./styles/tooltip.css";
+@import "./styles/plate.css";
+@import "./styles/segmented-control.css";
+@import "./styles/checkbox.css";
+@import "./styles/shell.css";
+@import "./styles/desktop-controls.css";
+@import "./styles/panel-rail.css";
+@import "./styles/pane.css";
+@import "./styles/sidebar.css";
+@import "./styles/projects.css";
+@import "./styles/files.css";
+@import "./styles/git.css";
+@import "./styles/terminal.css";
+@import "./styles/browser.css";
+@import "./styles/memory.css";
+@import "./styles/artifacts.css";
+@import "./styles/plan.css";
+@import "./styles/settings.css";
+@import "./styles/settings-page.css";
+@import "./styles/usage.css";
+@import "./styles/worktrees.css";
+@import "./styles/services.css";
+@import "./styles/prose.css";
+@import "./styles/transcript.css";
+@import "./styles/tool-results.css";
+@import "./styles/turns.css";
+@import "./styles/notices.css";
+@import "./styles/delegation.css";
+@import "./styles/active-work.css";
+@import "./styles/ask.css";
+@import "./styles/github.css";
+@import "./styles/composer.css";
+@import "./styles/pickers.css";
+@import "./styles/run-line.css";
+@import "./styles/crystals.css";
+@import "./styles/start.css";
+@import "./styles/connections.css";
+@import "./styles/sheet.css";
+@import "./styles/model-sheet.css";
+
+/* Outside the layers, because these two win from whatever a surface says. */
+
+/* A copy of what was on screen (`lib/ghost.ts`) must not play its entrance again. */
+[data-ghost],
+[data-ghost] * {
+  animation: none;
+  transition: none;
+}
+
+/* A row on its way with the pointer (`lib/carry.ts`). */
+:root[data-carrying],
+:root[data-carrying] * {
+  cursor: grabbing;
+  user-select: none;
+}
+
+@layer base {
+  /*
+   * Reset. Space is applied by the rule that wants it, so nothing arrives with a
+   * margin, a padding or a border already on it.
+   */
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 0 solid var(--rule-region);
+  }
+
+  html {
+    overflow: hidden;
+    tab-size: 4;
+    -webkit-text-size-adjust: 100%;
+    /* A press shows in each control's own colours, not as the browser's blue box. */
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  :root {
+    font-synthesis: none;
+    /*
+     * The window's height between the system bars, which the page reaches behind on a
+     * phone. Anything sized to the window takes it from here rather than from `vh`.
+     */
+    --safe-viewport-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+
+  body {
+    min-width: 0;
+    overflow: hidden;
+    background-color: var(--ground);
+    color: var(--ink);
+    font-family: var(--font-chrome);
+    font-size: var(--type-title);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  #root {
+    min-width: 0;
+    min-height: 0;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-size: inherit;
+    font-weight: inherit;
+  }
+
+  b,
+  strong {
+    font-weight: 600;
+  }
+
+  ol,
+  ul,
+  menu {
+    list-style: none;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: inherit;
+  }
+
+  img,
+  svg,
+  video,
+  canvas,
+  audio,
+  iframe,
+  embed,
+  object {
+    display: block;
+    vertical-align: middle;
+  }
+
+  img,
+  video {
+    max-width: 100%;
+    height: auto;
+  }
+
+  table {
+    border-collapse: collapse;
+    border-color: inherit;
+    text-indent: 0;
+  }
+
+  hr {
+    height: 0;
+    border-top-width: 1px;
+    color: inherit;
+  }
+
+  summary {
+    display: list-item;
+  }
+
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: var(--font-machine);
+    font-size: 1em;
+  }
+
+  button,
+  input,
+  select,
+  optgroup,
+  textarea {
+    border-radius: var(--radius);
+    background-color: transparent;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+  }
+
+  textarea {
+    resize: vertical;
+  }
+
+  ::placeholder {
+    color: var(--text-quiet);
+    opacity: 1;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--live) 16%, transparent);
+  }
+
+  /*
+   * The focus ring follows the selected accent, like every other deliberate mark.
+   * Components that need their ring inside their own box override the offset, not
+   * the colour.
+   */
+  :focus-visible {
+    outline: 2px solid var(--live);
+    outline-offset: 2px;
+  }
+
+  /* Ported convention from OpenChamber: interactive controls always show a pointer. */
+  :where(button, [role="button"], a[href]):not(:disabled) {
+    cursor: pointer;
+  }
+
+  :where(button, [role="button"]):disabled {
+    cursor: not-allowed;
+  }
+
+  /*
+   * A long press on a touch screen selects the text under it. The app's own frame is
+   * not text anyone copies, so a long press on a control, the header, the sidebar or
+   * the composer's foot selects nothing. Messages, code, files and fields still do.
+   */
+  @media (hover: none) {
+    :where(
+        button,
+        [role="button"],
+        [role="option"],
+        [role="tab"],
+        [role="menuitem"],
+        label,
+        summary,
+        .chat-shell__header,
+        .chat-shell__sidebar,
+        .panel-rail,
+        .chat-pane__strip,
+        .session-composer__foot
+      ) {
+      user-select: none;
+    }
+  }
+
+  * {
+    scrollbar-color: var(--rule-input) transparent;
+    scrollbar-width: thin;
+  }
+
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background: var(--rule-input);
+    background-clip: padding-box;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background: var(--text-quiet);
+    background-clip: padding-box;
+  }
+
+  .font-prose {
+    font-family: var(--font-prose);
+  }
+
+  .font-machine {
+    font-family: var(--font-machine);
+  }
+
+  /* Machine language lines up: ids, timings, counts and costs share one column width. */
+  .mono {
+    font-family: var(--font-machine);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /*
+   * Status reads from a dot. Work that is running is a chip of mica whose facets drift,
+   * and it is the only mark with more than one colour. Straw means the app is waiting on
+   * someone. Green is kept for a settled result, red for a failure.
+   */
+  .status-dot {
+    --dot-tint: var(--text-muted);
+    position: relative;
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    flex: none;
+    border-radius: 1px;
+    background: var(--dot-tint);
+    transform: rotate(45deg);
+  }
+
+  .status-dot--ambient {
+    width: 10px;
+    height: 10px;
+    border-radius: var(--radius-mark);
+    background: var(--facet) 0 0 / 300% 100%;
+    animation: mica-facet-drift 9s linear infinite;
+    transform: none;
+  }
+
+  @keyframes mica-facet-drift {
+    to {
+      background-position: -300% 0;
+    }
+  }
+
+  /* The same chip in one still colour: it is not working, it is waiting on someone. */
+  .status-dot--blocked {
+    --dot-tint: var(--straw);
+    width: 10px;
+    height: 10px;
+    border-radius: var(--radius-mark);
+    transform: none;
+  }
+
+  .status-dot--finished {
+    --dot-tint: var(--success);
+  }
+
+  .status-dot--failed {
+    --dot-tint: var(--failure);
+  }
+
+  .status-dot--idle {
+    --dot-tint: var(--non-text);
+  }
+
+  /* The running chip, at a size that holds the middle of an empty surface, and breathing. */
+  .loading-mark {
+    width: 26px;
+    height: 26px;
+    border-radius: var(--radius-sm);
+    background: var(--facet) 0 0 / 300% 100%;
+    animation:
+      mica-facet-drift 9s linear infinite,
+      mica-loading-breath 1.9s ease-in-out infinite alternate;
+  }
+
+  @keyframes mica-loading-breath {
+    from {
+      opacity: 0.6;
+      transform: scale(0.82);
+    }
+  }
+
+  /* The mark stands alone; this only centres it in whatever is waiting. */
+  .loading-line {
+    display: flex;
+    justify-content: center;
+    padding: 18px 0;
+    margin: 0;
+  }
+}

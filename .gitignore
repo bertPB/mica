@@ -1,0 +1,35 @@
+node_modules/
+dist/
+*.log
+
+# Scratch directories of the development server and the verify scripts
+.spike-scratch/
+
+# playwright-cli snapshots and console logs from browser verification
+.playwright-cli/
+
+# Project-scoped Pi marketplace install state
+/.pi/claude-plugins.local.json
+/.pi/mcp.json
+/.pi/pi-claude-marketplace/
+
+# impeccable review screenshots from browser verification
+.impeccable/
+
+# NTFS alternate data streams that WSL exposes for files copied from Windows
+*:Zone.Identifier
+
+# Docker deployment state. Holds provider keys, the session store, and the paired
+# device database, so committing any of it would publish secrets.
+/.env
+/.env.*
+/data/
+/workspace/
+
+# Rust build output for the desktop app and mica-runner. Generated Tauri schemas live beside it.
+/packages/desktop/runner/target/
+/packages/desktop/src-tauri/target/
+/packages/desktop/src-tauri/gen/
+
+# Crash dumps
+core.*

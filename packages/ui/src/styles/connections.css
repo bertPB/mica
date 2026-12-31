@@ -1,0 +1,294 @@
+/*
+ * The connection screen: the brand and one card on the ground, holding the saved servers or
+ * the form. Under it, the Devices dialog the connection menu opens.
+ */
+@layer components {
+  .connection-screen {
+    min-height: 100dvh;
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    padding: 32px 20px;
+    background: var(--ground);
+    color: var(--ink);
+  }
+
+  .connection-screen__column {
+    display: grid;
+    width: min(100%, 440px);
+    gap: 20px;
+  }
+
+  .connection-screen__brand {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+  }
+
+  .connection-screen__brand > .brand-mark {
+    width: 32px;
+    height: 32px;
+  }
+
+  .connection-screen__brand-name {
+    color: var(--ink);
+    font: 600 var(--type-page) / 1.2 var(--font-display);
+  }
+
+  .connection-screen__card {
+    border-radius: var(--radius-card);
+    padding: 18px 22px;
+    background: var(--surface);
+    box-shadow: var(--shadow-panel);
+
+    --well: var(--well-card);
+  }
+
+  .connection-screen__head {
+    display: flex;
+    min-height: 32px;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 4px;
+  }
+
+  .connection-screen__head > .btn {
+    margin-left: auto;
+  }
+
+  .connection-screen__title {
+    margin: 0;
+    color: var(--ink);
+    font: 600 var(--type-section) / 1.4 var(--font-chrome);
+  }
+
+  .connection-screen__profiles {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .connection-screen__row {
+    display: flex;
+    min-height: 52px;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .connection-screen__text {
+    display: grid;
+    min-width: 0;
+    flex: 1;
+    gap: 2px;
+  }
+
+  .connection-screen__name {
+    color: var(--ink);
+    font: 500 var(--type-body) / 1.4 var(--font-chrome);
+    overflow-wrap: anywhere;
+  }
+
+  .connection-screen__url {
+    overflow: hidden;
+    color: var(--text-muted);
+    font: 400 var(--type-machine) / 1.4 var(--font-machine);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .connection-screen__form {
+    display: grid;
+    gap: 14px;
+  }
+
+  .connection-screen__field {
+    display: grid;
+    gap: 6px;
+  }
+
+  .connection-screen__label {
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.4 var(--font-chrome);
+  }
+
+  .connection-screen__machine > input {
+    font-family: var(--font-machine);
+    font-size: var(--type-small);
+  }
+
+  .connection-screen__code > input {
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .connection-screen__hint,
+  .connection-screen__warning,
+  .connection-screen__error {
+    margin: 0;
+    font: 400 var(--type-small) / 1.5 var(--font-chrome);
+    overflow-wrap: anywhere;
+  }
+
+  .connection-screen__hint {
+    color: var(--text-muted);
+  }
+
+  .connection-screen__warning {
+    color: var(--rust-readable);
+  }
+
+  .connection-screen__error {
+    color: var(--failure-readable);
+  }
+
+  .connection-screen__profile > :is(.connection-screen__error, .connection-screen__warning) {
+    margin-bottom: 8px;
+  }
+
+  .connection-screen__card :is(.connection-screen__hint, .connection-screen__warning) code {
+    font: 400 var(--type-machine) / 1.4 var(--font-machine);
+    white-space: nowrap;
+  }
+
+  .connection-screen__actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 4px;
+  }
+
+  .connection-screen--desktop {
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 0;
+    overflow: auto;
+  }
+
+  .connection-screen--desktop .connection-screen__column {
+    margin: auto;
+    padding: 24px 16px;
+  }
+
+  /* Devices: rows of name and action, no rules; the pairing code sits in a well. */
+  .devices-panel__body {
+    display: grid;
+    min-height: 0;
+    align-content: start;
+    gap: 6px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 22px 18px;
+  }
+
+  .devices-panel__error {
+    margin: 0;
+    color: var(--failure-readable);
+    font: 400 var(--type-small) / 1.5 var(--font-chrome);
+  }
+
+  .devices-panel__pairing {
+    display: grid;
+    gap: 6px;
+  }
+
+  .devices-panel__row {
+    display: flex;
+    min-height: 52px;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .devices-panel__text {
+    display: grid;
+    min-width: 0;
+    flex: 1;
+    gap: 2px;
+  }
+
+  .devices-panel__name {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+    margin: 0;
+    color: var(--ink);
+    font: 500 var(--type-body) / 1.4 var(--font-chrome);
+    overflow-wrap: anywhere;
+  }
+
+  .devices-panel__sub,
+  .devices-panel__state {
+    margin: 0;
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.4 var(--font-chrome);
+  }
+
+  .devices-panel__state {
+    padding: 12px 0;
+  }
+
+  .devices-panel__current {
+    flex: none;
+    border-radius: var(--radius-sm);
+    padding: 1px 7px;
+    background: var(--select-ground);
+    color: var(--text-secondary);
+    font: 500 var(--type-meta) / 1.4 var(--font-chrome);
+  }
+
+  .devices-panel__code-well {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    background: var(--well);
+  }
+
+  .devices-panel__code {
+    color: var(--ink);
+    font: 600 26px / 1.1 var(--font-machine);
+    letter-spacing: 0.12em;
+  }
+
+  .devices-panel__code-well[data-expired] .devices-panel__code {
+    color: var(--text-quiet);
+  }
+
+  .devices-panel__expiry {
+    flex: none;
+    color: var(--text-muted);
+    font: 400 var(--type-meta) / 1.4 var(--font-chrome);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .devices-panel__group {
+    display: flex;
+    min-height: 30px;
+    align-items: center;
+    margin: 10px 0 0;
+    color: var(--text-muted);
+    font: 500 var(--type-meta) / 1.3 var(--font-chrome);
+  }
+
+  .devices-panel__list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  @media (max-width: 760px) {
+    .connection-screen {
+      padding: calc(24px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
+    }
+
+    .devices-panel__code {
+      font-size: var(--type-page);
+    }
+  }
+}

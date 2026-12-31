@@ -1,0 +1,22 @@
+/* Decorum injects unlayered CSS after the app, so its overrides must be unlayered too. */
+[data-tauri-decorum-tb] {
+  min-height: 40px;
+  pointer-events: none;
+}
+
+[data-tauri-decorum-tb] > [data-tauri-drag-region] {
+  pointer-events: none;
+}
+
+[data-tauri-decorum-tb] > button.decorum-tb-btn {
+  width: 46px;
+  height: 40px;
+  flex: none;
+  color: var(--text-secondary);
+  pointer-events: auto;
+}
+
+[data-tauri-decorum-tb] > button.decorum-tb-btn:hover {
+  background-color: var(--ground-2);
+  color: var(--ink);
+}

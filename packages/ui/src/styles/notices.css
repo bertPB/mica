@@ -1,0 +1,327 @@
+/*
+ * What floats over the conversation: a banner about the whole of it, the search, the way back
+ * to the end, and toasts. All of them are raised slips with a mark; none has an edge or a tint.
+ */
+
+@layer components {
+  .banner {
+    display: flex;
+    min-height: 42px;
+    flex: none;
+    align-items: center;
+    gap: 11px;
+    border-radius: var(--radius-float);
+    background: var(--raised);
+    padding: 6px 8px 6px 14px;
+    box-shadow: var(--shadow-panel);
+    color: var(--ink);
+    font: 400 var(--type-body) / 1.5 var(--font-chrome);
+    animation: banner-enter var(--motion-slide) var(--ease-spring) both;
+  }
+
+  @keyframes banner-enter {
+    from {
+      opacity: 0;
+      transform: translateY(-8px);
+    }
+  }
+
+  .banner__copy {
+    min-width: 0;
+    flex: 1 1 auto;
+    padding-block: 4px;
+    overflow-wrap: anywhere;
+  }
+
+  .banner__copy > small {
+    display: block;
+    color: var(--text-muted);
+    font-size: var(--type-small);
+  }
+
+  /*
+   * Over the reader, never in it, so nothing here resizes the transcript. `z-index: 1` keeps
+   * a tall stack in a short window behind the reply box, which is 2.
+   */
+  .chat-view__notices {
+    position: relative;
+    z-index: 1;
+    height: 0;
+    flex: 0 0 auto;
+  }
+
+  .chat-view__notices-stack {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 0 12px;
+    pointer-events: none;
+  }
+
+  .chat-view__notices-stack > * {
+    pointer-events: auto;
+  }
+
+  .chat-view__notices-stack > .banner {
+    width: 100%;
+    max-width: var(--reading-width);
+    margin-inline: auto;
+  }
+
+  .chat-view__search {
+    display: flex;
+    width: min(400px, 100%);
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+    align-self: flex-end;
+    border-radius: var(--radius-float);
+    background: var(--raised);
+    padding: 6px;
+    box-shadow: var(--shadow-float);
+    animation: banner-enter var(--motion-pop) var(--ease-spring) both;
+
+    --well: var(--well-card);
+  }
+
+  .chat-view__search > .field {
+    flex: 1 1 0;
+    margin-right: 4px;
+  }
+
+  .chat-view__search-status {
+    display: flex;
+    flex: none;
+    color: var(--text-muted);
+    font-size: var(--type-meta);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .chat-view__search-error {
+    flex: 1 0 100%;
+    padding: 4px 12px;
+    color: var(--failure-readable);
+    font: 400 var(--type-small) / 1.45 var(--font-chrome);
+  }
+
+  /* Takes no clicks itself, so the transcript behind it stays usable. */
+  .chat-view__jump {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + var(--bottom-overlay-height, 0px));
+    left: 0;
+    z-index: 3;
+    display: flex;
+    justify-content: center;
+    margin-bottom: 12px;
+    pointer-events: none;
+  }
+
+  .jump-button {
+    display: flex;
+    min-width: 34px;
+    height: 34px;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    border: 0;
+    border-radius: var(--radius);
+    background: var(--raised);
+    padding: 0 9px;
+    box-shadow: var(--shadow-float);
+    color: var(--ink);
+    cursor: pointer;
+    font: 500 var(--type-small) / 1 var(--font-chrome);
+    font-variant-numeric: tabular-nums;
+    pointer-events: auto;
+    animation: jump-enter var(--motion-pop) var(--ease-spring) both;
+  }
+
+  .jump-button:hover {
+    background: var(--raised-hover);
+  }
+
+  .jump-button > span {
+    padding-right: 4px;
+  }
+
+  @keyframes jump-enter {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+
+  /*
+   * Fixed to the corner over the sidebar's list, clear of its foot, so one arriving never
+   * moves or covers the transcript. Under a modal.
+   */
+  .toast-stack {
+    position: fixed;
+    bottom: 72px;
+    left: 16px;
+    z-index: 80;
+    display: flex;
+    width: min(340px, calc(100vw - 32px));
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  /* Only the full list scrolls; the default four keep their shadows unclipped. */
+  .toast-stack[data-all] {
+    max-height: 60vh;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+
+  .toast-stack__more {
+    height: 30px;
+    align-self: flex-start;
+    border: 0;
+    border-radius: var(--radius);
+    background: var(--raised);
+    padding: 0 12px;
+    box-shadow: var(--shadow-float);
+    color: var(--text-secondary);
+    cursor: pointer;
+    font: 500 var(--type-small) / 1 var(--font-chrome);
+  }
+
+  .toast {
+    display: flex;
+    flex: none;
+    align-items: flex-start;
+    gap: 11px;
+    border-radius: var(--radius-float);
+    background: var(--raised);
+    box-shadow: var(--shadow-float);
+    padding: 8px 8px 8px 14px;
+    color: var(--ink);
+    font: 400 var(--type-body) / 1.5 var(--font-chrome);
+    animation: toast-enter var(--motion-slide) var(--ease-spring) both;
+
+    --well: var(--well-card);
+  }
+
+  .toast[data-leaving] {
+    animation: toast-leave var(--motion-leave) var(--ease-enter) both;
+    pointer-events: none;
+  }
+
+  @keyframes toast-enter {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+
+  @keyframes toast-leave {
+    to {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+
+  .toast__mark {
+    display: grid;
+    width: 12px;
+    height: 20px;
+    flex: none;
+    place-items: center;
+    margin-top: 5px;
+    color: var(--failure-readable);
+  }
+
+  .toast__body {
+    min-width: 0;
+    flex: 1 1 auto;
+    padding-block: 5px;
+    overflow-wrap: anywhere;
+  }
+
+  .toast__copy {
+    white-space: pre-wrap;
+  }
+
+  .toast__count {
+    flex: none;
+    padding-block: 5px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .toast__expand {
+    margin: 4px 0 -2px -6px;
+  }
+
+  .toast__details {
+    max-height: 190px;
+    margin: 6px 0 0;
+    overflow: auto;
+    border-radius: var(--radius-sm);
+    background: var(--well);
+    padding: 8px 10px;
+    color: var(--text-secondary);
+    font: 400 var(--type-meta) / 1.6 var(--font-machine);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  /* The clock of a toast that leaves by itself. Pointing at it holds it there. */
+  .toast__clock {
+    position: absolute;
+    animation: toast-clock linear both;
+  }
+
+  .toast:hover .toast__clock {
+    animation-play-state: paused;
+  }
+
+  @keyframes toast-clock {
+    to {
+      visibility: hidden;
+    }
+  }
+
+  @media (max-width: 760px) {
+    .chat-view__notices-stack {
+      padding-inline: 8px;
+    }
+
+    .chat-view__search {
+      width: 100%;
+    }
+
+    .chat-view__search .icon-btn {
+      width: 40px;
+      height: 40px;
+    }
+
+    .jump-button {
+      min-width: 44px;
+      height: 44px;
+      border-radius: var(--radius-float);
+    }
+
+    /* The reply box holds the bottom of a phone, so a toast comes in under the bar. */
+    .toast-stack {
+      top: calc(64px + env(safe-area-inset-top));
+      right: 8px;
+      bottom: auto;
+      left: 8px;
+      width: auto;
+    }
+
+    @keyframes toast-enter {
+      from {
+        opacity: 0;
+        transform: translateY(-8px);
+      }
+    }
+  }
+}

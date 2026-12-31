@@ -1,0 +1,41 @@
+mica
+====
+
+Portions of the user interface in packages/ui are derived from OpenChamber
+(https://github.com/openchamber/openchamber), which is licensed under the MIT
+License, Copyright (c) 2025 Bohdan Triapitsyn.
+
+Derived pieces include:
+
+  - the design tokens and base component styling in packages/ui/src/styles
+  - the CSS-variable Shiki theme in packages/ui/src/lib/markdown/shiki-theme.ts
+  - the session list helpers in packages/ui/src/lib/sessions.ts, adapted from
+    OpenChamber's packages/ui/src/apps/MobileSessionsSheet.tsx
+
+The upstream MIT license text is reproduced in LICENSE-OpenChamber.
+
+The local session-title worker in packages/server/src/agent is adapted from the
+tiny-model title worker of oh-my-pi (https://github.com/can1357/oh-my-pi). It
+remains under the upstream MIT License; the adapted code keeps its request,
+preprocessing and output-normalization behavior while using mica's own cache and
+server lifecycle. The upstream license text is reproduced in LICENSE-OhMyPi-Tiny.
+
+The files in patches/ change packages that mica depends on, and quote parts of
+their source. Each package remains under the MIT License of its author:
+
+  - @earendil-works/pi-coding-agent
+    (https://github.com/earendil-works/pi), Copyright (c) 2026 Earendil Inc.
+  - @tintinweb/pi-subagents, Copyright (c) 2026 tintinweb
+  - pi-claude-marketplace, Copyright (c) 2026 Alessandro Colomba
+  - pi-mcp-adapter, Copyright (c) 2026 Nico Bailon
+  - pi-web-access, Copyright (c) 2025 Nico Bailon
+
+docker/seccomp-keyring.json is the default seccomp profile of moby/profiles
+(https://github.com/moby/profiles) with one rule added. It is licensed under the
+Apache License 2.0, reproduced in docker/LICENSE.moby-profiles.
+
+The icons in docs/images are from Phosphor (https://phosphoricons.com), which is
+licensed under the MIT License, Copyright (c) 2020 Phosphor Icons.
+
+mica is a separate project and is not affiliated with or endorsed by any of these
+projects.

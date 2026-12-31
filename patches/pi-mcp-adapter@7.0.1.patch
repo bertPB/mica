@@ -1,0 +1,2116 @@
+diff --git a/agent-plugin-loader.ts b/agent-plugin-loader.ts
+index 18466deb0b56e4ee349cf71e74ee39e3b05c5fed..5478ef19360ce98b7648bc5adf02da2074149b7d 100644
+--- a/agent-plugin-loader.ts
++++ b/agent-plugin-loader.ts
+@@ -1,9 +1,19 @@
+-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
++import { existsSync, realpathSync, statSync } from "node:fs";
+ import { dirname, isAbsolute, resolve } from "node:path";
++import { readConfigFile as readFileSync } from "./config-reader.ts";
+ import { getAgentPath } from "./agent-dir.ts";
+ import { markBuiltInAgentPlugin } from "./agent-plugin-provenance.ts";
+ import type { McpConfig, ServerEntry } from "./types.ts";
+ import { resolveRealContainedPath } from "./utils.ts";
++import type { McpConfigProblem } from "./config.ts";
++
++type ProblemReporter = (problem: McpConfigProblem) => void;
++function pluginWarning(path: string, report?: ProblemReporter) {
++  return (message: string, error?: unknown, kind?: McpConfigProblem["kind"]): void => {
++    console.warn(message, ...(error === undefined ? [] : [error]));
++    report?.({ path, kind: kind ?? (error === undefined ? "validation" : error instanceof SyntaxError ? "parse" : "read"), message: error === undefined ? message : `${message}: ${String(error)}` });
++  };
++}
+ 
+ const PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
+ const MCP_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json";
+@@ -28,6 +38,7 @@ const AUTHOR_FIELDS = new Set(["name", "email", "url"]);
+ 
+ interface AgentPluginManifest {
+   name: string;
++  warn: ReturnType<typeof pluginWarning>;
+ }
+ 
+ export interface AgentPluginSummary {
+@@ -36,14 +47,14 @@ export interface AgentPluginSummary {
+   serverCount: number;
+ }
+ 
+-export function loadAgentPluginConfigs(paths: unknown, cwd = process.cwd()): McpConfig {
++export function loadAgentPluginConfigs(paths: unknown, cwd = process.cwd(), reportProblem?: ProblemReporter): McpConfig {
+   const mcpServers: Record<string, ServerEntry> = {};
+   for (const pluginPath of getPluginPaths(paths)) {
+-    const loaded = loadAgentPluginMcpConfig(pluginPath, cwd);
++    const loaded = loadAgentPluginMcpConfig(pluginPath, cwd, reportProblem);
+     if (!loaded) continue;
+     for (const [serverName, server] of Object.entries(loaded.mcpServers)) {
+       if (mcpServers[serverName]) {
+-        console.warn(`Agent Plugin at ${resolvePluginPath(pluginPath, cwd)} skips duplicate normalized MCP server ${serverName}`);
++        pluginWarning(resolve(resolvePluginPath(pluginPath, cwd), "mcp.json"), reportProblem)(`Agent Plugin at ${resolvePluginPath(pluginPath, cwd)} skips duplicate normalized MCP server ${serverName}`);
+         continue;
+       }
+       mcpServers[serverName] = server;
+@@ -52,10 +63,10 @@ export function loadAgentPluginConfigs(paths: unknown, cwd = process.cwd()): Mcp
+   return { mcpServers };
+ }
+ 
+-export function getAgentPluginSummaries(paths: unknown, cwd = process.cwd()): AgentPluginSummary[] {
++export function getAgentPluginSummaries(paths: unknown, cwd = process.cwd(), reportProblem?: ProblemReporter): AgentPluginSummary[] {
+   return getPluginPaths(paths).map(path => {
+     const pluginRoot = resolvePluginRoot(path, cwd);
+-    const loaded = loadAgentPluginMcpConfig(path, cwd);
++    const loaded = loadAgentPluginMcpConfig(path, cwd, reportProblem);
+     const manifest = loaded ? readPluginManifest(pluginRoot, false) : null;
+     return {
+       path: pluginRoot,
+@@ -69,15 +80,15 @@ function getPluginPaths(paths: unknown): string[] {
+   return Array.isArray(paths) ? paths.filter((path): path is string => typeof path === "string") : [];
+ }
+ 
+-function loadAgentPluginMcpConfig(path: string, cwd: string): McpConfig | null {
++function loadAgentPluginMcpConfig(path: string, cwd: string, reportProblem?: ProblemReporter): McpConfig | null {
+   const pluginRoot = resolvePluginRoot(path, cwd);
+-  const manifest = readPluginManifest(pluginRoot, true);
++  const manifest = readPluginManifest(pluginRoot, true, reportProblem);
+   if (!manifest) return null;
+ 
+   const mcpPath = resolve(pluginRoot, "mcp.json");
+   if (!existsSync(mcpPath)) return { mcpServers: {} };
+   if (!statSync(mcpPath).isFile()) {
+-    console.warn(`Agent Plugin ${manifest.name} has invalid MCP config: mcp.json is not a regular file`);
++    manifest.warn(`Agent Plugin ${manifest.name} has invalid MCP config: mcp.json is not a regular file`, undefined, "read");
+     return { mcpServers: {} };
+   }
+   const resolvedMcpPath = resolveRealContainedPath(pluginRoot, mcpPath);
+@@ -90,21 +101,22 @@ function loadAgentPluginMcpConfig(path: string, cwd: string): McpConfig | null {
+   try {
+     raw = JSON.parse(readFileSync(resolvedMcpPath, "utf8"));
+   } catch (error) {
+-    console.warn(`Agent Plugin ${manifest.name} has invalid MCP config: failed to parse mcp.json`, error);
++    manifest.warn(`Agent Plugin ${manifest.name} has invalid MCP config: failed to parse mcp.json`, error);
+     return { mcpServers: {} };
+   }
+ 
+   return translateAgentPluginMcpConfig(raw, manifest, pluginRoot);
+ }
+ 
+-function readPluginManifest(pluginRoot: string, report: boolean): AgentPluginManifest | null {
++function readPluginManifest(pluginRoot: string, report: boolean, reportProblem?: ProblemReporter): AgentPluginManifest | null {
+   const manifestPath = resolve(pluginRoot, "plugin.json");
++  const warn = pluginWarning(manifestPath, reportProblem);
+   if (!existsSync(manifestPath)) {
+-    if (report) console.warn(`Agent Plugin at ${pluginRoot} is invalid: missing plugin.json`);
++    if (report) warn(`Agent Plugin at ${pluginRoot} is invalid: missing plugin.json`, undefined, "read");
+     return null;
+   }
+   if (!statSync(manifestPath).isFile()) {
+-    if (report) console.warn(`Agent Plugin at ${pluginRoot} is invalid: plugin.json is not a regular file`);
++    if (report) warn(`Agent Plugin at ${pluginRoot} is invalid: plugin.json is not a regular file`, undefined, "read");
+     return null;
+   }
+   const resolvedManifestPath = resolveRealContainedPath(pluginRoot, manifestPath);
+@@ -117,26 +129,26 @@ function readPluginManifest(pluginRoot: string, report: boolean): AgentPluginMan
+   try {
+     raw = JSON.parse(readFileSync(resolvedManifestPath, "utf8"));
+   } catch (error) {
+-    if (report) console.warn(`Agent Plugin at ${pluginRoot} is invalid: failed to parse plugin.json`, error);
++    if (report) warn(`Agent Plugin at ${pluginRoot} is invalid: failed to parse plugin.json`, error);
+     return null;
+   }
+   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+-    if (report) console.warn(`Agent Plugin at ${pluginRoot} is invalid: plugin.json must be an object`);
++    if (report) warn(`Agent Plugin at ${pluginRoot} is invalid: plugin.json must be an object`);
+     return null;
+   }
+ 
+   const manifest = raw as Record<string, unknown>;
+   for (const key of Object.keys(manifest)) {
+     if (!PLUGIN_MANIFEST_FIELDS.has(key) && report) {
+-      console.warn(`Agent Plugin at ${pluginRoot} ignores unknown plugin.json field: ${key}`);
++      warn(`Agent Plugin at ${pluginRoot} ignores unknown plugin.json field: ${key}`);
+     }
+   }
+   if (manifest.$schema !== PLUGIN_SCHEMA) {
+-    if (report) console.warn(`Agent Plugin at ${pluginRoot} is invalid: unsupported plugin.json $schema`);
++    if (report) warn(`Agent Plugin at ${pluginRoot} is invalid: unsupported plugin.json $schema`);
+     return null;
+   }
+   if (typeof manifest.name !== "string" || manifest.name.length < 1 || manifest.name.length > 64 || !PLUGIN_NAME_PATTERN.test(manifest.name)) {
+-    if (report) console.warn(`Agent Plugin at ${pluginRoot} is invalid: plugin.json name is invalid`);
++    if (report) warn(`Agent Plugin at ${pluginRoot} is invalid: plugin.json name is invalid`);
+     return null;
+   }
+   for (const field of STRING_MANIFEST_FIELDS) {
+@@ -154,31 +166,31 @@ function readPluginManifest(pluginRoot: string, report: boolean): AgentPluginMan
+     return null;
+   }
+   if (manifest.extensions !== undefined && (!manifest.extensions || typeof manifest.extensions !== "object" || Array.isArray(manifest.extensions))) {
+-    if (report) console.warn(`Agent Plugin ${manifest.name} ignores non-object plugin.json extensions`);
++    if (report) warn(`Agent Plugin ${manifest.name} ignores non-object plugin.json extensions`);
+   }
+ 
+-  return { name: manifest.name };
++  return { name: manifest.name, warn: pluginWarning(resolve(pluginRoot, "mcp.json"), reportProblem) };
+ }
+ 
+ function translateAgentPluginMcpConfig(raw: unknown, manifest: AgentPluginManifest, pluginRoot: string): McpConfig {
+   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+-    console.warn(`Agent Plugin ${manifest.name} has invalid MCP config: mcp.json must be an object`);
++    manifest.warn(`Agent Plugin ${manifest.name} has invalid MCP config: mcp.json must be an object`);
+     return { mcpServers: {} };
+   }
+ 
+   const mcpConfig = raw as Record<string, unknown>;
+   for (const key of Object.keys(mcpConfig)) {
+     if (!MCP_CONFIG_FIELDS.has(key)) {
+-      console.warn(`Agent Plugin ${manifest.name} has invalid MCP config: unknown top-level field ${key}`);
++      manifest.warn(`Agent Plugin ${manifest.name} has invalid MCP config: unknown top-level field ${key}`);
+       return { mcpServers: {} };
+     }
+   }
+   if (mcpConfig.$schema !== MCP_SCHEMA) {
+-    console.warn(`Agent Plugin ${manifest.name} has invalid MCP config: unsupported mcp.json $schema`);
++    manifest.warn(`Agent Plugin ${manifest.name} has invalid MCP config: unsupported mcp.json $schema`);
+     return { mcpServers: {} };
+   }
+   if (!mcpConfig.mcpServers || typeof mcpConfig.mcpServers !== "object" || Array.isArray(mcpConfig.mcpServers)) {
+-    console.warn(`Agent Plugin ${manifest.name} has invalid MCP config: mcpServers must be an object`);
++    manifest.warn(`Agent Plugin ${manifest.name} has invalid MCP config: mcpServers must be an object`);
+     return { mcpServers: {} };
+   }
+ 
+@@ -189,7 +201,7 @@ function translateAgentPluginMcpConfig(raw: unknown, manifest: AgentPluginManife
+ 
+     const normalizedName = formatAgentPluginServerName(manifest.name, serverName);
+     if (mcpServers[normalizedName]) {
+-      console.warn(`Agent Plugin ${manifest.name} skips invalid MCP server ${serverName}: normalized server name ${normalizedName} already exists`);
++      manifest.warn(`Agent Plugin ${manifest.name} skips invalid MCP server ${serverName}: normalized server name ${normalizedName} already exists`);
+       continue;
+     }
+     mcpServers[normalizedName] = translated;
+@@ -204,7 +216,7 @@ function translateAgentPluginServer(
+   entry: unknown,
+ ): ServerEntry | null {
+   if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+-    console.warn(`Agent Plugin ${manifest.name} skips invalid MCP server ${serverName}: entry must be an object`);
++    manifest.warn(`Agent Plugin ${manifest.name} skips invalid MCP server ${serverName}: entry must be an object`);
+     return null;
+   }
+ 
+@@ -212,7 +224,7 @@ function translateAgentPluginServer(
+   if (raw.type === "stdio") return translateStdioServer(manifest, pluginRoot, serverName, raw);
+   if (raw.type === "streamable-http" || raw.type === "sse") return translateHttpServer(manifest, serverName, raw, raw.type);
+ 
+-  console.warn(`Agent Plugin ${manifest.name} skips invalid MCP server ${serverName}: unsupported type`);
++  manifest.warn(`Agent Plugin ${manifest.name} skips invalid MCP server ${serverName}: unsupported type`);
+   return null;
+ }
+ 
+@@ -275,21 +287,21 @@ function translateHttpServer(
+   }, headers ? ["headers"] : []);
+ }
+ 
+-function formatAgentPluginServerName(pluginName: string, serverName: string): string {
++export function formatAgentPluginServerName(pluginName: string, serverName: string): string {
+   const pluginPart = pluginName.replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^[_-]+|[_-]+$/g, "") || "plugin";
+   const serverPart = serverName.replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^[_-]+|[_-]+$/g, "") || "server";
+   return `${pluginPart}__${serverPart}`;
+ }
+ 
+ function skipServer(manifest: AgentPluginManifest, serverName: string, reason: string): null {
+-  console.warn(`Agent Plugin ${manifest.name} skips invalid MCP server ${serverName}: ${reason}`);
++  manifest.warn(`Agent Plugin ${manifest.name} skips invalid MCP server ${serverName}: ${reason}`);
+   return null;
+ }
+ 
+ function translateStringArray(value: unknown, manifest: AgentPluginManifest, serverName: string, field: string): string[] | null {
+   if (value === undefined) return [];
+   if (!Array.isArray(value) || value.some(item => typeof item !== "string")) {
+-    console.warn(`Agent Plugin ${manifest.name} skips invalid MCP server ${serverName}: ${field} must be an array of strings`);
++    manifest.warn(`Agent Plugin ${manifest.name} skips invalid MCP server ${serverName}: ${field} must be an array of strings`);
+     return null;
+   }
+   return value;
+@@ -298,17 +310,17 @@ function translateStringArray(value: unknown, manifest: AgentPluginManifest, ser
+ function translateEnv(value: unknown, manifest: AgentPluginManifest, serverName: string): Record<string, string> | null {
+   if (value === undefined) return {};
+   if (!value || typeof value !== "object" || Array.isArray(value)) {
+-    console.warn(`Agent Plugin ${manifest.name} skips invalid MCP server ${serverName}: env must be an object of strings`);
++    manifest.warn(`Agent Plugin ${manifest.name} skips invalid MCP server ${serverName}: env must be an object of strings`);
+     return null;
+   }
+   const entries: Array<[string, string]> = [];
+   for (const [key, entry] of Object.entries(value)) {
+     if (key === "PLUGIN_ROOT" || key === "PLUGIN_DATA") {
+-      console.warn(`Agent Plugin ${manifest.name} skips invalid MCP server ${serverName}: env must not define ${key}`);
++      manifest.warn(`Agent Plugin ${manifest.name} skips invalid MCP server ${serverName}: env must not define ${key}`);
+       return null;
+     }
+     if (typeof entry !== "string") {
+-      console.warn(`Agent Plugin ${manifest.name} skips invalid MCP server ${serverName}: env values must be strings`);
++      manifest.warn(`Agent Plugin ${manifest.name} skips invalid MCP server ${serverName}: env values must be strings`);
+       return null;
+     }
+     entries.push([key, entry]);
+@@ -319,19 +331,19 @@ function translateEnv(value: unknown, manifest: AgentPluginManifest, serverName:
+ function translateHeaders(value: unknown, manifest: AgentPluginManifest, serverName: string): Record<string, string> | undefined | null {
+   if (value === undefined) return undefined;
+   if (!value || typeof value !== "object" || Array.isArray(value)) {
+-    console.warn(`Agent Plugin ${manifest.name} skips invalid MCP server ${serverName}: headers must be an object of strings`);
++    manifest.warn(`Agent Plugin ${manifest.name} skips invalid MCP server ${serverName}: headers must be an object of strings`);
+     return null;
+   }
+   const entries: Array<[string, string]> = [];
+   const seen = new Set<string>();
+   for (const [key, entry] of Object.entries(value)) {
+     if (typeof entry !== "string") {
+-      console.warn(`Agent Plugin ${manifest.name} skips invalid MCP server ${serverName}: header values must be strings`);
++      manifest.warn(`Agent Plugin ${manifest.name} skips invalid MCP server ${serverName}: header values must be strings`);
+       return null;
+     }
+     const normalized = key.toLowerCase();
+     if (seen.has(normalized)) {
+-      console.warn(`Agent Plugin ${manifest.name} skips invalid MCP server ${serverName}: duplicate header ${key}`);
++      manifest.warn(`Agent Plugin ${manifest.name} skips invalid MCP server ${serverName}: duplicate header ${key}`);
+       return null;
+     }
+     seen.add(normalized);
+@@ -341,7 +353,7 @@ function translateHeaders(value: unknown, manifest: AgentPluginManifest, serverN
+   try {
+     new Headers(headers);
+   } catch {
+-    console.warn(`Agent Plugin ${manifest.name} skips invalid MCP server ${serverName}: headers are not valid HTTP fields`);
++    manifest.warn(`Agent Plugin ${manifest.name} skips invalid MCP server ${serverName}: headers are not valid HTTP fields`);
+     return null;
+   }
+   return Object.keys(headers).length > 0 ? headers : undefined;
+diff --git a/config-reader.ts b/config-reader.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..42a206d64e885d8ceea52048ecae03244fe348f6
+--- /dev/null
++++ b/config-reader.ts
+@@ -0,0 +1,32 @@
++import { AsyncLocalStorage } from "node:async_hooks";
++import { createHash } from "node:crypto";
++import { openSync, readSync, closeSync, fstatSync } from "node:fs";
++
++const reads = new AsyncLocalStorage<Map<string, string>>();
++export function traceConfigReads<T>(run: () => T): { value: T; inputHashes: Record<string, string> } {
++  const inputs = new Map<string, string>();
++  const value = reads.run(inputs, run);
++  return { value, inputHashes: Object.fromEntries(inputs) };
++}
++export function readConfigFile(path: string, _encoding: string = "utf8"): string {
++  let fd: number | undefined;
++  try {
++    fd = openSync(path, "r");
++    const buffer = Buffer.alloc(1024 * 1024 + 1);
++		if (fstatSync(fd).size > 1024 * 1024) throw Object.assign(new Error("MCP source exceeds 1 MiB size limit"), { code: "MCP_SIZE_LIMIT" });
++    let length = 0;
++    while (length < buffer.length) {
++      const count = readSync(fd, buffer, length, buffer.length - length, null);
++      if (!count) break;
++      length += count;
++    }
++    reads.getStore()?.set(path, createHash("sha256").update(buffer.subarray(0, length)).digest("hex"));
++    if (length === buffer.length) throw Object.assign(new Error("MCP source exceeds 1 MiB size limit"), { code: "MCP_SIZE_LIMIT" });
++    return buffer.toString("utf8", 0, length);
++  } catch (error) {
++    if (!reads.getStore()?.has(path)) reads.getStore()?.set(path, String((error as NodeJS.ErrnoException).code));
++    throw error;
++  } finally {
++    if (fd !== undefined) closeSync(fd);
++  }
++}
+diff --git a/config.ts b/config.ts
+index 8cace7a1b82f9899e526d1236f89b3d6f9afcdc1..50b83db2b21abb462b2d1f0a60c272a549d61e7f 100644
+--- a/config.ts
++++ b/config.ts
+@@ -1,14 +1,16 @@
+ // config.ts - Config loading with import support
+-import { chmodSync, existsSync, lstatSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, mkdirSync, renameSync } from "node:fs";
++import { chmodSync, existsSync, lstatSync, realpathSync, rmSync, statSync, writeFileSync, mkdirSync, renameSync } from "node:fs";
++import { readConfigFile as readFileSync, traceConfigReads } from "./config-reader.ts";
++export { readConfigFile, traceConfigReads } from "./config-reader.ts";
+ import { homedir } from "node:os";
+ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+ import { parse as parseToml } from "smol-toml";
+ import stripJsonComments from "strip-json-comments";
+ import { getAgentPath, getConfigDirName } from "./agent-dir.ts";
+-import { getAgentPluginSummaries, loadAgentPluginConfigs, type AgentPluginSummary } from "./agent-plugin-loader.ts";
++import { getAgentPluginSummaries, loadAgentPluginConfigs, formatAgentPluginServerName, type AgentPluginSummary } from "./agent-plugin-loader.ts";
+ import { cloneBuiltInAgentPluginEntry, isBuiltInAgentPlugin, mergeBuiltInAgentPluginEntries } from "./agent-plugin-provenance.ts";
+ import { loadClaudePluginBundles } from "./claude-plugin-loader.ts";
+-import { loadPackageMcpConfigs } from "./package-mcp-loader.ts";
++import { loadPackageMcpConfigs, getConfiguredPackageRoots, readPackageManifest, getManifestMcpPaths, resolvePackageConfigPath, readMcpConfig, formatPackageName, formatServerName } from "./package-mcp-loader.ts";
+ import { validateExtractionSettings } from "./extraction-settings.ts";
+ import { validateSemanticSearchSettings } from "./semantic-settings.ts";
+ import { parseScriptTools } from "./script-tools.ts";
+@@ -215,7 +217,7 @@ export interface ConfigWritePreview {
+ export type SharedConfigTarget = "project" | "global";
+ 
+ export function getPiGlobalConfigPath(overridePath?: string): string {
+-  return overridePath ? resolve(overridePath) : getAgentPath(ADAPTER_CONFIG_NAME);
++  return overridePath ? resolve(overridePath) : getAgentPath(piMcpConfigEnabled ? ADAPTER_CONFIG_NAME : PI_MCP_CONFIG_NAME);
+ }
+ 
+ export function getPiMcpGlobalConfigPath(): string {
+@@ -236,7 +238,7 @@ export function getProjectConfigPath(cwd = process.cwd()): string {
+ }
+ 
+ export function getProjectPiConfigPath(cwd = process.cwd()): string {
+-  return resolve(cwd, getConfigDirName(), ADAPTER_CONFIG_NAME);
++  return resolve(cwd, getConfigDirName(), piMcpConfigEnabled ? ADAPTER_CONFIG_NAME : PI_MCP_CONFIG_NAME);
+ }
+ 
+ export function getProjectPiMcpConfigPath(cwd = process.cwd()): string {
+@@ -282,7 +284,7 @@ export function getLegacyMcpMigrationNotices(cwd = process.cwd(), overridePath?:
+ }
+ 
+ /** Settings that only configured mcpScript. They still load, and do nothing. */
+-const REMOVED_SCRIPT_SETTINGS = ["scriptMode", "scriptSkill"] as const;
++const REMOVED_SCRIPT_SETTINGS = ["scriptSkill"] as const;
+ 
+ /** Notices for each config file that still sets settings that now do nothing: mcpScript's, and `settings.jev`. */
+ function getRemovedSettingNotices(cwd: string, overridePath?: string): string[] {
+@@ -559,8 +561,9 @@ export function getMcpDiscoverySummary(
+ }
+ 
+ export function cloneMcpConfig(config: McpConfig): McpConfig {
+-  const cloned = structuredClone(config);
+-  for (const [name, source] of Object.entries(config.mcpServers)) {
++  const { mcpServers, ...rest } = config;
++  const cloned = structuredClone({ ...rest, mcpServers });
++  for (const [name, source] of Object.entries(mcpServers)) {
+     const builtInClone = cloneBuiltInAgentPluginEntry(source);
+     if (builtInClone) cloned.mcpServers[name] = builtInClone;
+   }
+@@ -598,8 +601,9 @@ interface LoadedHostConfig {
+ 
+ export const MCP_CONFIG_SOURCE_METADATA = Symbol.for("pi-mcp-adapter/config-source-metadata");
+ 
+-export function loadMcpConfig(overridePath?: string, cwd = process.cwd()): McpConfig {
+-  const loaded = loadMcpConfigWithSources(overridePath, cwd);
++export type McpResolutionStage = (config: McpConfig, scope: "global" | "project", phase: "before" | "after") => McpConfig;
++export function loadMcpConfig(overridePath?: string, cwd = process.cwd(), reportProblem?: (problem: McpConfigProblem) => void, stage?: McpResolutionStage): McpConfig {
++  const loaded = loadMcpConfigWithSources(overridePath, cwd, reportProblem, stage);
+   Object.defineProperty(loaded.config, MCP_CONFIG_SOURCE_METADATA, {
+     value: { projectServers: loaded.projectServers, projectScriptTools: loaded.projectScriptTools, scriptToolIssues: loaded.scriptToolIssues, projectServerPolicy: loaded.projectServerPolicy },
+     enumerable: false,
+@@ -607,7 +611,7 @@ export function loadMcpConfig(overridePath?: string, cwd = process.cwd()): McpCo
+   return loaded.config;
+ }
+ 
+-export function loadMcpConfigWithSources(overridePath?: string, cwd = process.cwd()): LoadedMcpConfig {
++export function loadMcpConfigWithSources(overridePath?: string, cwd = process.cwd(), reportProblem?: (problem: McpConfigProblem) => void, stage?: McpResolutionStage): LoadedMcpConfig {
+   const sourceSpecs = getConfigSources(overridePath, cwd);
+   const hostConfigDiscovery = getConfiguredHostConfigDiscovery(overridePath, cwd);
+   const projectServers = new Map<string, ProjectServerSource>();
+@@ -630,7 +634,9 @@ export function loadMcpConfigWithSources(overridePath?: string, cwd = process.cw
+ 
+   const piProjectSource = sourceSpecs.find((source) => source.id === "pi-mcp-project");
+   const piProjectNames = Object.keys((piProjectSource && readPiMcpConfig(piProjectSource.readPath))?.mcpServers ?? {});
+-  for (const source of sourceSpecs) {
++  for (const scope of ["global", "project"] as const) {
++    config = stage?.(config, scope, "before") ?? config;
++  for (const source of sourceSpecs.filter(source => source.scope === scope)) {
+     const loaded = readSourceConfig(source.id, source.readPath);
+     if (!loaded) continue;
+     // Read here, because expandImports and mergeConfigs keep only the config's own keys.
+@@ -669,13 +675,15 @@ export function loadMcpConfigWithSources(overridePath?: string, cwd = process.cw
+     }
+     config = mergeConfigs(config, expanded);
+   }
++    config = stage?.(config, scope, "after") ?? config;
++  }
+ 
+   if (isExclusiveConfigMode()) {
+     return { config: stripProjectProviderAuth(resolveConfiguredClaudePluginMcp(config, cwd), projectServers), projectServers, projectScriptTools, scriptToolIssues, projectServerPolicy };
+   }
+ 
+-  const packageConfig = loadPackageMcpConfigs(cwd);
+-  const pluginConfig = loadAgentPluginConfigs(config.settings?.agentPluginPaths, cwd);
++  const packageConfig = loadPackageMcpConfigs(cwd, reportProblem);
++  const pluginConfig = loadAgentPluginConfigs(config.settings?.agentPluginPaths, cwd, reportProblem);
+   if (projectAgentPluginSource) {
+     for (const name of Object.keys(pluginConfig.mcpServers)) projectServers.set(name, projectAgentPluginSource);
+   }
+@@ -1081,7 +1089,7 @@ function droppedUrlBoundAuth(existing: ServerEntry, definition: ServerEntry): (t
+   });
+ }
+ 
+-function mergeServerMaps(
++export function mergeServerMaps(
+   base: Record<string, ServerEntry>,
+   next: Record<string, ServerEntry>,
+ ): Record<string, ServerEntry> {
+@@ -2340,3 +2348,161 @@ export function resolveConfiguredOAuthDir(raw: unknown, cwd = process.cwd()): st
+   if (!trimmed) return undefined;
+   return resolve(cwd, trimmed);
+ }
++
++export interface McpConfigProblem {
++  kind: "read" | "parse" | "validation" | "size-limit";
++  path: string;
++  message: string;
++}
++export interface McpConfigOccurrence {
++  name: string;
++  raw: unknown;
++  definition?: ServerEntry;
++  path: string;
++  layer: string;
++  projectSelector?: string;
++  disabledMcpServers?: unknown;
++  enabled?: unknown;
++}
++export interface McpConfigLayer {
++  id: string;
++  label: string;
++  path: string;
++  scope: "global" | "project";
++  occurrences: McpConfigOccurrence[];
++}
++export interface McpConfigInspection {
++  config: McpConfig;
++  layers: McpConfigLayer[];
++  candidates: McpConfigLayer[];
++  problems: McpConfigProblem[];
++  inputHashes: Record<string, string>;
++}
++
++export function inspectMcpConfig(overridePath?: string, cwd = process.cwd(), stage?: McpResolutionStage): McpConfigInspection {
++  const traced = traceConfigReads(() => inspectMcpConfigInner(overridePath, cwd, stage));
++  return { ...traced.value, problems: traced.value.problems.map(problem => problem.message.includes("size limit") ? { ...problem, kind: "size-limit" as const } : problem), inputHashes: traced.inputHashes };
++}
++function inspectMcpConfigInner(overridePath?: string, cwd = process.cwd(), stage?: McpResolutionStage): McpConfigInspection {
++  const result: McpConfigInspection = { config: { mcpServers: {} }, layers: [], candidates: [], problems: [], inputHashes: {} };
++  const canonical = (path: string): string => {
++    try { return realpathSync(path); } catch { return resolve(path); }
++  };
++  const inspect = (path: string, id: string, label: string, scope: "global" | "project", kind?: ImportKind): McpConfigLayer | undefined => {
++    if (!existsSync(path)) return undefined;
++    const layer: McpConfigLayer = { id, label, path, scope, occurrences: [] };
++    let value: unknown;
++    try {
++      value = readImportedConfig(path);
++    } catch (error) {
++      result.problems.push({ kind: error instanceof SyntaxError ? "parse" : "read", path, message: String(error) });
++      return layer;
++    }
++    const record = (raw: unknown, projectSelector?: string): void => {
++      if (!isRecord(raw)) {
++        result.problems.push({ kind: "validation", path, message: "Configuration must be an object" });
++        return;
++      }
++      const servers = kind ? (kind === "opencode" ? raw.mcp : kind === "codex" ? raw.mcp_servers ?? raw.mcpServers : raw.mcpServers ?? raw["mcp-servers"]) : raw.mcpServers ?? raw["mcp-servers"];
++      if (servers === undefined) return;
++      if (!isRecord(servers)) {
++        result.problems.push({ kind: "validation", path, message: "Server map must be an object" });
++        return;
++      }
++      const normalized = kind ? extractServers(raw, kind) : validateConfig(raw).mcpServers;
++      for (const [name, definition] of Object.entries(servers)) {
++        layer.occurrences.push({ name, raw: definition, definition: normalized[name], path, layer: id, ...(projectSelector ? { projectSelector } : {}), ...(raw.disabledMcpServers !== undefined ? { disabledMcpServers: raw.disabledMcpServers } : {}), ...(isRecord(definition) && definition.enabled !== undefined ? { enabled: definition.enabled } : {}) });
++        if (!isRecord(definition)) result.problems.push({ kind: "validation", path, message: `Server ${name} must be an object` });
++      }
++    };
++    record(value);
++    if (path === join(homedir(), ".claude.json") && isRecord(value) && isRecord(value.projects)) {
++      for (const [selector, project] of Object.entries(value.projects)) {
++        if (canonical(selector) === canonical(cwd)) {
++          const start = layer.occurrences.length;
++          record(project, selector);
++          const projectId = `${id}:project:${selector}`;
++          result.candidates.push({ id: projectId, label: `${label} project`, path, scope: "project", occurrences: layer.occurrences.splice(start).map(entry => ({ ...entry, layer: projectId })) });
++        }
++      }
++    }
++    return layer;
++  };
++  const discovery = !isExclusiveConfigMode() && getConfiguredHostConfigDiscovery(overridePath, cwd) === "on";
++  if (!isExclusiveConfigMode()) {
++    for (const kind of Object.keys(IMPORT_PATHS) as ImportKind[]) {
++      const selected = discovery ? loadImportedConfig(kind, cwd, `Failed to inspect ${kind}:`) : null;
++      for (const { path, scope } of resolveImportCandidates(kind, cwd)) {
++        const layer = inspect(path, `host:${kind}:${path}`, kind, scope === "user" ? "global" : "project", kind);
++        if (!layer) continue;
++        (selected && (selected.path === path || kind === "opencode") ? result.layers : result.candidates).push(layer);
++      }
++    }
++  }
++  for (const source of getConfigSources(overridePath, cwd)) {
++    const layer = inspect(source.readPath, source.id, source.label, source.scope);
++    if (!layer) continue;
++    const loaded = readSourceConfig(source.id, source.readPath);
++    for (const kind of [...(loaded?.imports ?? [])].reverse()) {
++      const imported = loadImportedConfig(kind, cwd, `Failed to inspect ${kind}:`);
++      for (const { path } of resolveImportCandidates(kind, cwd)) {
++        const importedLayer = inspect(path, `${source.id}:import:${kind}:${path}`, kind, source.scope, kind);
++        if (importedLayer) (imported && (imported.path === path || kind === "opencode") ? result.layers : result.candidates).push(importedLayer);
++      }
++    }
++    result.layers.push(layer);
++  }
++  if (!isExclusiveConfigMode()) {
++    const packageLayers: McpConfigLayer[] = [];
++    const reportProblem = (problem: McpConfigProblem): void => { result.problems.push(problem); };
++    try {
++      for (const { packageRoot: root, scope } of getConfiguredPackageRoots(cwd)) {
++        let manifest: ReturnType<typeof readPackageManifest>;
++        try { manifest = readPackageManifest(root, reportProblem); } catch { continue; }
++        if (!manifest || typeof manifest.name !== "string") continue;
++        const packagePrefix = formatPackageName(manifest.name);
++        for (const file of getManifestMcpPaths(manifest.pi?.mcp, manifest.name, reportProblem, join(root, "package.json")) ?? []) {
++          const path = resolvePackageConfigPath(root, file);
++          if (!path) {
++            result.problems.push({ kind: "read", path: resolve(root, file), message: "Package MCP config is missing or outside the package" });
++            continue;
++          }
++          let loaded: McpConfig | null = null;
++          try { loaded = readMcpConfig(path, manifest.name, reportProblem); } catch {}
++          const layer = inspect(path, `package:${path}`, manifest.name, scope === "user" ? "global" : "project");
++          if (layer) {
++            layer.occurrences = layer.occurrences.map(entry => ({ ...entry, name: `${packagePrefix}__${formatServerName(entry.name)}`, definition: loaded?.mcpServers[entry.name] }));
++            packageLayers.push(layer);
++          }
++        }
++      }
++    } catch (error) {
++      result.problems.push({ kind: "validation", path: join(cwd, getConfigDirName(), "settings.json"), message: String(error) });
++    }
++    const pluginLayers: McpConfigLayer[] = [];
++    let pluginScope: "global" | "project" = "global";
++    for (const source of getConfigSources(overridePath, cwd)) {
++      const loaded = readValidatedConfig(source.readPath, source.label);
++      if (loaded?.settings && Object.hasOwn(loaded.settings, "agentPluginPaths")) pluginScope = source.scope;
++    }
++    for (const plugin of getAgentPluginSummaries(getMergedSettings(overridePath, cwd)?.agentPluginPaths, cwd, reportProblem)) {
++      const path = join(plugin.path, "mcp.json");
++      const layer = inspect(path, `plugin:${path}`, plugin.name ?? plugin.path, pluginScope);
++      if (layer) {
++        const loaded = loadAgentPluginConfigs([plugin.path], cwd, reportProblem);
++        layer.occurrences = layer.occurrences.map(entry => {
++          const name = plugin.name ? formatAgentPluginServerName(plugin.name, entry.name) : entry.name;
++          return { ...entry, name, definition: loaded.mcpServers[name] };
++        });
++        pluginLayers.push(layer);
++      }
++    }
++    result.layers.unshift(...packageLayers, ...pluginLayers);
++  }
++  try {
++    result.config = loadMcpConfig(overridePath, cwd, problem => result.problems.push(problem), stage);
++  } catch (error) {
++    result.problems.push({ kind: "validation", path: getPiGlobalConfigPath(overridePath), message: String(error) });
++  }
++  return result;
++}
+diff --git a/direct-tool-surface.ts b/direct-tool-surface.ts
+index d7ce0fb1f052c1aee12c46ca18470a141d34f77f..946b880df28fdea25d513f0b40c486c5c45b8f4d 100644
+--- a/direct-tool-surface.ts
++++ b/direct-tool-surface.ts
+@@ -8,7 +8,7 @@ import { isUiToolVisibleToModel } from "./ui-tool-visibility.ts";
+ import { isExtractionConfigured } from "./extraction-settings.ts";
+ import { resourceNameToToolName } from "./resource-tools.ts";
+ 
+-const BUILTIN_NAMES = new Set(["read", "bash", "edit", "write", "grep", "find", "ls", "mcp"]);
++const BUILTIN_NAMES = new Set(["read", "bash", "edit", "write", "grep", "find", "ls", "mcp", "mcpScript"]);
+ export const DIRECT_TOOLS_ADVISORY_THRESHOLD = 75;
+ 
+ export function getLargeDirectToolsAdvisory(config: McpConfig, specs: readonly DirectToolSpec[]): string | undefined {
+@@ -100,6 +100,7 @@ export function createServerSelectorIndexResolver(config: McpConfig, cache: Meta
+   return (definition) => {
+     const hasToolFilters =
+       (Array.isArray(definition.includeTools) && definition.includeTools.length > 0) ||
++      (Array.isArray(definition.includeToolsAlso) && definition.includeToolsAlso.length > 0) ||
+       (Array.isArray(definition.excludeTools) && definition.excludeTools.length > 0);
+     if (!hasToolFilters) return undefined;
+     index ??= createSelectorCandidateIndex(config, cache, prefix);
+@@ -125,7 +126,7 @@ export function resolveServerToolSpecs(
+   for (const tool of serverCache.tools ?? []) {
+     if (!isUiToolVisibleToModel(tool.uiVisibility)) continue;
+     if (selection !== true && !selection.includes(tool.name)) continue;
+-    if (!isToolAllowed(tool.name, serverName, prefix, definition.includeTools, definition.excludeTools, selectorIndex)) continue;
++    if (!isToolAllowed(tool.name, serverName, prefix, definition.includeTools, definition.excludeTools, selectorIndex, definition.includeToolsAlso)) continue;
+     specs.push({
+       ...(lazy ? { lazy: true } : {}),
+       serverName,
+@@ -142,7 +143,7 @@ export function resolveServerToolSpecs(
+     for (const resource of serverCache.resources ?? []) {
+       const baseName = `read_${resourceNameToToolName(resource.name)}`;
+       if (selection !== true && !selection.includes(baseName)) continue;
+-      if (!isToolAllowed(baseName, serverName, prefix, definition.includeTools, definition.excludeTools, selectorIndex)) continue;
++      if (!isToolAllowed(baseName, serverName, prefix, definition.includeTools, definition.excludeTools, selectorIndex, definition.includeToolsAlso)) continue;
+       specs.push({
+         ...(lazy ? { lazy: true } : {}),
+         serverName,
+diff --git a/http-ca.ts b/http-ca.ts
+index 7f6c829efbc3af4cadb2743d947cdba7672dd683..b23e0923e6a5d420a16fdb43100243d01e064340 100644
+--- a/http-ca.ts
++++ b/http-ca.ts
+@@ -55,7 +55,7 @@ export function createCaFetch(definition: ServerEntry): { fetch: (input: URL | R
+             // Defer acquiring the source stream until bundled Request validation
+             // succeeds. An overriding body never consumes the original body.
+             ...(init?.body == null && input.body ? { body: (async function* () {
+-              yield* input.body!;
++              yield* input.body! as ReadableStream<Uint8Array> & AsyncIterable<Uint8Array>;
+             })(), duplex: "half" as const } : {}),
+             cache: input.cache,
+             credentials: input.credentials,
+diff --git a/index.ts b/index.ts
+index 57e0dfbca2c5136c9aaee8cc64ef4b370c0238fc..28a746072371742e6ea4d191ba12b8065edbef2f 100644
+--- a/index.ts
++++ b/index.ts
+@@ -4,7 +4,7 @@ import { withFileMutationQueue, type AgentToolResult, type AgentToolUpdateCallba
+ import { resolve } from "node:path";
+ import { existsSync } from "node:fs";
+ import type { McpExtensionState } from "./state.ts";
+-import { isServerDisabled, type CachedTool, type DirectToolSpec, type McpAdapterOptions, type McpConfig, type PromptMetadata, type ServerEntry } from "./types.ts";
++import { isServerDisabled, MCP_RESOLVE_CONFIG_EVENT, type CachedTool, type DirectToolSpec, type McpAdapterOptions, type McpConfig, type PromptMetadata, type ServerEntry } from "./types.ts";
+ import type { McpOAuthRuntime } from "./mcp-auth-flow.ts";
+ import type { NestedCallHandOff } from "./proxy-modes.ts";
+ import type { ExtractField } from "./extraction.ts";
+@@ -117,10 +117,11 @@ function hasExecutorWithoutCatalog(config: McpConfig, cache: MetadataCache | nul
+ }
+ 
+ /** A terminal session that handed off background tasks when it last stopped: its startup resumes them. */
+-function hasTasksToResume(ctx: ExtensionContext): boolean {
+-  if (!ctx.hasUI || ctx.mode !== "tui") return false;
++function hasTasksToResume(ctx: ExtensionContext, backgroundTasks?: boolean): boolean {
++  if (!(ctx.hasUI && ctx.mode === "tui") && !(backgroundTasks === true && ctx.mode === "json")) return false;
+   try {
+-    return pendingTasksFromBranch(ctx.sessionManager.getBranch(), ctx.sessionManager.getSessionId()).length > 0;
++    const session = ctx.sessionManager;
++    return pendingTasksFromBranch(session.getBranch(), session.getSessionId(), ctx.mode === "json" ? session.getEntries() : undefined).length > 0;
+   } catch {
+     // Initialization reads the session again and logs why it can't.
+     return false;
+@@ -261,6 +262,12 @@ function resolveNamespaceEnvOverride(
+ }
+ 
+ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
++  pi.events.emit(MCP_RESOLVE_CONFIG_EVENT, {
++    version: 1,
++    provide(config: McpConfig, _revision?: string, hostOptions?: Pick<McpAdapterOptions, "backgroundTasks" | "proxyOnly">) {
++      options = { ...options, ...hostOptions, config };
++    },
++  });
+   // A supplied config was never read from a file, so its script tools are checked here, with
+   // relative paths against the working directory, the same way a config file's are.
+   const supplied = options.config !== undefined ? validateSuppliedScriptTools(cloneMcpConfig(options.config)) : undefined;
+@@ -428,7 +435,7 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
+     ? resolveConfiguredClaudePluginMcp(cloneMcpConfig(sessionConfig), process.cwd())
+     : excludeProjectServersAtLoadTime(loadMcpConfig(earlyConfigPath));
+   const earlyCache = loadMetadataCache();
+-  const envRaw = process.env.MCP_DIRECT_TOOLS;
++  const envRaw = options.proxyOnly ? "__none__" : process.env.MCP_DIRECT_TOOLS;
+   const envDirectToolOverride = parseEnvDirectToolOverride(envRaw);
+   const namespaceEnvOverride = resolveNamespaceEnvOverride(envRaw, envDirectToolOverride);
+   const hasStartupServer = Object.values(earlyConfig.mcpServers).some((definition) =>
+@@ -1471,6 +1478,7 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
+             }
+           : {}),
+         oauthRuntime,
++        backgroundTasks: options.backgroundTasks,
+         excludeProjectServers,
+         // Pi awaits session_start handlers in order. Returning before the approval
+         // dialog settles lets /reload or a later extension replace the editor and
+@@ -1755,7 +1763,7 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
+     if (state) return;
+ 
+     if (!initPromise) {
+-      const deferredSnapshot = hasTasksToResume(ctx) ? undefined : getDeferredSessionSnapshot(ctx.cwd);
++      const deferredSnapshot = hasTasksToResume(ctx, options.backgroundTasks) ? undefined : getDeferredSessionSnapshot(ctx.cwd);
+       if (deferredSnapshot) {
+         const { config, cache, enabledServerCount } = deferredSnapshot;
+         sessionScriptToolIssues = deferredSnapshot.scriptToolIssues;
+@@ -1807,6 +1815,16 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
+   // Other extensions can reactivate registered tools after session_start.
+   pi.on("before_agent_start", holdLazyToolsInactive);
+ 
++  if (options.backgroundTasks) {
++    const resumeTasksOnBranch = () => {
++      if (!state && sessionCtx && hasTasksToResume(sessionCtx, true)) {
++        void ensureSessionRuntime(sessionCtx).catch(() => {});
++      }
++    };
++    const unsubscribe = pi.events.on("mica:mcp-task-branch-activated", resumeTasksOnBranch);
++    pi.on("session_shutdown", () => unsubscribe());
++  }
++
+   pi.on("session_tree", (_event, ctx) => {
+     const currentState = state;
+     const owner = currentOwner;
+@@ -3044,6 +3062,32 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
+     }
+   }
+ 
++  if (earlyConfig.settings?.scriptMode !== false) {
++    (pi.registerTool as (tool: unknown) => unknown)({
++      name: "mcpScript",
++      label: "MCP Script",
++      description: "Run trusted JavaScript that makes multiple MCP tool calls in one request. Discover tools with await tools.search({ query }), inspect them with await tools.describe({ path }), call with await tools.call(path, args) or tools.<prefixedToolName>(args), and use emit(value) for user-visible output.",
++      promptSnippet: "Batch multiple MCP tool calls in one JavaScript request (loop, filter, chain)",
++      parameters: Type.Object({
++        code: Type.String({ description: "Trusted JavaScript MCP script. Use tools.<prefixedToolName>(args) and emit(value)." }),
++        timeoutMs: optionalNumber({ minimum: 1, description: "Execution timeout in milliseconds (default: 30000)" }),
++      }),
++      renderResult: renderMcpToolResult,
++      async execute(_toolCallId: string, params: { code: string; timeoutMs?: number }, signal: AbortSignal | undefined, _onUpdate: unknown, ctx: ExtensionContext) {
++        const scriptState = await awaitWithTimeout(ensureSessionRuntime(ctx), INIT_WAIT_TIMEOUT_MS);
++        if (scriptState === INIT_WAIT_TIMED_OUT || !scriptState) {
++          const timedOut = scriptState === INIT_WAIT_TIMED_OUT;
++          return {
++            content: [{ type: "text" as const, text: timedOut ? "MCP initialization is still in progress. Try again shortly." : "MCP not initialized" }],
++            details: { mode: "script", error: timedOut ? "init_timeout" : "not_initialized" },
++          };
++        }
++        const { runMcpScript } = await import("./mcp-code.ts");
++        return runMcpScript(scriptState, params.code, params.timeoutMs, getPiTools, signal);
++      },
++    });
++  }
++
+   const initialDirectResult = syncDirectTools(earlyConfig, earlyCache);
+   syncDeferredTools(earlyConfig, earlyCache, initialDirectResult.reservedDirectNames, initialDirectResult.specs);
+   syncProxyTool(earlyConfig, earlyCache, initialDirectResult.specs);
+diff --git a/init.ts b/init.ts
+index 159f338cb82765bbdd3b893ae2cd5be6050db567..477ba1fbe71d3942f6b72528b5ed8d7f13508ba0 100644
+--- a/init.ts
++++ b/init.ts
+@@ -1,6 +1,6 @@
+ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+ import type { McpExtensionState } from "./state.ts";
+-import { formatToolName, isServerDisabled, resolveToolPrefix, type McpAdapterOptions, type PromptMetadata, type ServerEntry, type ToolMetadata, type ToolSelectorCandidateIndex } from "./types.ts";
++import { formatToolName, isServerDisabled, MCP_BACKGROUND_TASKS_EVENT, resolveToolPrefix, type McpAdapterOptions, type McpBackgroundTasksEvent, type PromptMetadata, type ServerEntry, type ToolMetadata, type ToolSelectorCandidateIndex } from "./types.ts";
+ import { cloneMcpConfig, loadMcpConfig, resolveConfiguredClaudePluginMcp } from "./config.ts";
+ import { applyProjectServerTrustToConfig, describeBlockedScriptTool, describeProjectServerBlock, excludeProjectServersAtLoadTime, loadedScriptToolIssues, type ProjectTrustResult } from "./project-server-trust.ts";
+ import { ConsentManager } from "./consent-manager.ts";
+@@ -50,7 +50,7 @@ import {
+ } from "./session-approvals.ts";
+ import { seedObservedOutputs } from "./output-shape.ts";
+ import { BackgroundTaskRegistry, type HandedOffTask, type RenderedTaskResult } from "./task-jobs.ts";
+-import { MCP_TASK_CUSTOM_TYPE, pendingTaskEntry, pendingTasksFromBranch } from "./task-entries.ts";
++import { MCP_TASK_CUSTOM_TYPE, MCP_TASK_RESULT_TYPE, pendingTaskEntry, pendingTasksFromBranch } from "./task-entries.ts";
+ import { resolveMcpResultContent } from "./tool-registrar.ts";
+ import { guardMcpOutput, guardMcpText, guardedMcpDetails, resolveMcpOutputGuardOptions } from "./mcp-output-guard.ts";
+ import { EXECUTOR_CATALOG_TTL_MS, fetchExecutorCatalog, isExecutorCatalogConnection, isExecutorCatalogEntry } from "./executor-catalog.ts";
+@@ -157,6 +157,13 @@ export async function initializeMcp(
+       logger.debug(`MCP: could not read the active session branch for restore: ${detail}`);
+     }
+   }
++  const embeddedBackgroundTasks = options.backgroundTasks === true && mode === "json";
++  const queuedTaskResults = new Set<string>();
++  const settledTaskResults = new Map<string, Parameters<NonNullable<McpExtensionState["sendMessage"]>>[0]>();
++  const activePendingTasks = () => sessionManager && sessionId !== undefined
++    ? pendingTasksFromBranch(sessionManager.getBranch(), sessionId, sessionManager.getEntries())
++      .filter(task => !queuedTaskResults.has(task.key))
++    : [];
+   const ui = rawUi ? createOwnedUi(rawUi, owner) : undefined;
+   const runtimeSignal = combineAbortSignals(owner.signal, initialSignal);
+   const loadedConfig = options.config === undefined ? loadMcpConfig(configPath, cwd) : undefined;
+@@ -260,39 +267,96 @@ export async function initializeMcp(
+     sendMessage: (message, options) => {
+       const deliver = () => {
+         if (!owner.isActive()) return;
++        if (embeddedBackgroundTasks && message.customType === MCP_TASK_RESULT_TYPE) {
++          const { task } = message.details as { task: { id: string; server: string; tool: string } };
++          const key = `${task.server}/${task.id}`;
++          if (!settledTaskResults.has(key)) {
++            const entries = sessionManager?.getEntries();
++            if (entries && sessionId !== undefined && pendingTasksFromBranch(entries, sessionId, entries).some(entry => entry.key === key)) {
++              settledTaskResults.set(key, message);
++            }
++          }
++          if (!activePendingTasks().some(entry => entry.key === key) || !hasLiveTaskTool(state, task.server, task.tool)) return;
++          const request: { deliver?: Promise<boolean>; isCurrent: () => boolean; message: typeof message } = {
++            message,
++            isCurrent: () => owner.isActive() && activePendingTasks().some(entry => entry.key === key)
++              && hasLiveTaskTool(state, task.server, task.tool),
++          };
++          pi.events.emit("pi-mcp-adapter:deliver-background-task:v1", request);
++          if (request.deliver) return request.deliver.then(delivered => {
++            if (delivered) settledTaskResults.delete(key);
++          });
++          pi.sendMessage(message, options);
++          queuedTaskResults.add(key);
++          settledTaskResults.delete(key);
++          return;
++        }
+         pi.sendMessage(message, options);
+       };
+       if (!options?.triggerTurn) {
+         deliver();
+         return;
+       }
+-      void lifecycle.ensureConverged(owner.signal).then(deliver, error => {
++      const delivery = lifecycle.ensureConverged(owner.signal).then(deliver, error => {
+         if (!owner.isActive() || isAbortError(error, owner.signal)) return;
+         const detail = error instanceof Error ? error.message : String(error);
+         logger.debug(`MCP: pre-turn keep-alive convergence failed: ${sanitizeTerminalText(detail)}`);
+-        deliver();
++        return deliver();
+       });
++      if (embeddedBackgroundTasks && message.customType === MCP_TASK_RESULT_TYPE) return delivery;
+     },
+     ...(options.statusEvents !== undefined ? { statusEvents: options.statusEvents } : {}),
+   };
+   if (sessionManager) restoreSessionApprovalState(state, sessionBranch);
+-  // Elsewhere (print, json, and rpc, which is how subagents run) nobody waits for a later turn.
+   let restorePendingTasks: (() => Promise<void>) | undefined;
+-  if (hasUI && mode === "tui") {
++  if ((hasUI && mode === "tui") || embeddedBackgroundTasks) {
+     const persistHandedOff = sessionId !== undefined && appendEntry
+       ? (task: HandedOffTask) => appendEntry(MCP_TASK_CUSTOM_TYPE, pendingTaskEntry(sessionId, task))
+       : undefined;
++    let count = 0;
++    const inFlight = new Set<string>();
++    const track = (delta: number, key: string) => {
++      if (delta > 0) inFlight.add(key);
++      else inFlight.delete(key);
++      count += delta;
++      if (owner.isActive() && sessionId !== undefined) {
++        pi.events.emit(MCP_BACKGROUND_TASKS_EVENT, { sessionId, count } satisfies McpBackgroundTasksEvent);
++      }
++    };
+     const backgroundTasks = new BackgroundTaskRegistry(manager, state.sendMessage!, owner.signal, () => {
+-      if (owner.isActive()) updateStatusBar(state);
+-    }, persistHandedOff);
++      if (!owner.isActive()) return;
++      updateStatusBar(state);
++    }, persistHandedOff, embeddedBackgroundTasks, embeddedBackgroundTasks ? track : undefined);
+     state.backgroundTasks = backgroundTasks;
+     manager.setConnectionReplacedListener?.((serverName, fresh) => backgroundTasks.handOver(serverName, {
+       taskSession: fresh.taskSession,
+       requestTimeoutMs: manager.getRequestOptions(serverName)?.timeout,
+       closed: () => fresh.status === "closed",
+     }));
+-    const pendingTasks = persistHandedOff && sessionId !== undefined ? pendingTasksFromBranch(sessionBranch, sessionId) : [];
+-    if (pendingTasks.length > 0) restorePendingTasks = () => restoreBackgroundTasks(state, backgroundTasks, pendingTasks);
++    if (embeddedBackgroundTasks) {
++      const restoreActive = async () => {
++        if (!owner.isActive()) return;
++        await Promise.all(activePendingTasks().filter(task => !inFlight.has(task.key)).map(async task => {
++          track(1, task.key);
++          try {
++            const settled = settledTaskResults.get(task.key);
++            if (settled) {
++              await state.sendMessage!(settled, { triggerTurn: true, deliverAs: "followUp" });
++              return;
++            }
++            await restoreBackgroundTasks(state, backgroundTasks, [task],
++              () => owner.isActive() && activePendingTasks().some(entry => entry.key === task.key));
++          } finally {
++            track(-1, task.key);
++          }
++        }));
++      };
++      restorePendingTasks = restoreActive;
++      owner.addCleanup(pi.events.on("mica:mcp-task-branch-activated", () => { void restoreActive(); }));
++    } else if (persistHandedOff && sessionId !== undefined) {
++      const pendingTasks = pendingTasksFromBranch(sessionBranch, sessionId);
++      if (pendingTasks.length > 0) restorePendingTasks = () => restoreBackgroundTasks(state, backgroundTasks, pendingTasks);
++    }
+   }
+   if (ownsOAuthRuntime) owner.addCleanup(() => shutdownOAuth(oauthRuntime));
+   manager.setMetadataListChangedListener?.((serverName, reason) => {
+@@ -362,6 +426,7 @@ export async function initializeMcp(
+     if (cachedEntry && isServerCacheValid(cachedEntry, definition)) {
+       const hasToolFilters =
+         (Array.isArray(definition.includeTools) && definition.includeTools.length > 0) ||
++        (Array.isArray(definition.includeToolsAlso) && definition.includeToolsAlso.length > 0) ||
+         (Array.isArray(definition.excludeTools) && definition.excludeTools.length > 0);
+       if (hasToolFilters && !cachedSelectorCandidateIndex && cache) {
+         cachedSelectorCandidateIndex = createCachedToolSelectorCandidateIndex(config.mcpServers, cache, prefix);
+@@ -632,6 +697,12 @@ export async function initializeMcp(
+   return state;
+ }
+ 
++function hasLiveTaskTool(state: McpExtensionState, server: string, tool: string): boolean {
++  const definition = state.config.mcpServers[server];
++  return definition !== undefined && !isServerDisabled(definition)
++    && state.toolMetadata.get(server)?.some(entry => entry.originalName === tool && entry.resourceUri === undefined) === true;
++}
++
+ /**
+  * Follows again the tasks this session handed off when it last stopped, and
+  * delivers each outcome once. Pi persisting the delivered message settles the task.
+@@ -640,6 +711,7 @@ export async function restoreBackgroundTasks(
+   state: McpExtensionState,
+   registry: BackgroundTaskRegistry,
+   tasks: readonly HandedOffTask[],
++  isActiveOrigin?: () => boolean,
+ ): Promise<void> {
+   const guardOptions = resolveMcpOutputGuardOptions(state.config.settings);
+   const guard = (text: string) => guardMcpText(text, guardOptions);
+@@ -658,6 +730,7 @@ export async function restoreBackgroundTasks(
+     const configured = definition !== undefined && !isServerDisabled(definition);
+     const connected = configured && await lazyConnect(state, task.server).catch(() => false);
+     const connection = connected ? state.manager.getConnection(task.server) : undefined;
++    if (isActiveOrigin && (!connection || !hasLiveTaskTool(state, task.server, task.tool) || !isActiveOrigin())) return;
+     if (connection) state.manager.incrementInFlight(task.server);
+     await registry.restore(
+       {
+@@ -743,6 +816,7 @@ function withExecutorAppMetadata(state: McpExtensionState, serverName: string, m
+   const takenNames = new Set(serverTools.map((tool) => tool.name));
+   // The cross-server selector index the cached path uses, so both keep the same app tools.
+   const hasToolFilters = (Array.isArray(definition.includeTools) && definition.includeTools.length > 0)
++    || (Array.isArray(definition.includeToolsAlso) && definition.includeToolsAlso.length > 0)
+     || (Array.isArray(definition.excludeTools) && definition.excludeTools.length > 0);
+   const cache = hasToolFilters ? withSessionMetadata(loadMetadataCache(), state.config, state.sessionMetadata) : null;
+   const selectorIndex = cache
+diff --git a/management.ts b/management.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..5704dda24a2bcacdaaa86ba647178a3bdb4618d7
+--- /dev/null
++++ b/management.ts
+@@ -0,0 +1,7 @@
++export { McpServerManager } from "./server-manager.ts";
++export { createOAuthRuntime, startAuth, completeAuthFromInput, shutdownOAuth, getAuthStatus, removeAuth } from "./mcp-auth-flow.ts";
++export type { McpOAuthRuntime, AuthenticateOptions } from "./mcp-auth-flow.ts";
++export { McpOAuthProvider } from "./mcp-oauth-provider.ts";
++export { getMcpOAuthTokensForUrl, inspectMcpOAuthTokensForUrl, updateMcpOAuthTokensForUrl } from "./oauth.ts";
++export type { McpOAuthStorageOptions } from "./oauth.ts";
++export { resolveConfigPath } from "./utils.ts";
+diff --git a/mcp-code.ts b/mcp-code.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..ab0c41dffcb7eb79ddcf84c7f7bb30e7dd84a771
+--- /dev/null
++++ b/mcp-code.ts
+@@ -0,0 +1,361 @@
++import type { ToolInfo } from "@earendil-works/pi-coding-agent";
++import { formatWithOptions } from "node:util";
++import { Worker } from "node:worker_threads";
++import { guardMcpOutput, guardedMcpDetails, resolveMcpOutputGuardOptions } from "./mcp-output-guard.ts";
++import { executeCall, resolveDescribeTarget } from "./proxy-modes.ts";
++import { combineAbortSignals } from "./runtime-owner.ts";
++import { paginate, rankSuggestions, rankToolMatches } from "./search-ranking.ts";
++import type { McpExtensionState } from "./state.ts";
++import { formatSchema } from "./tool-metadata.ts";
++import { renderTsShape } from "./ts-shape.ts";
++import type { ContentBlock } from "./types.ts";
++
++export const DEFAULT_MCP_SCRIPT_TIMEOUT_MS = 30_000;
++
++class McpScriptTimeoutError extends Error {
++  constructor(timeoutMs: number) {
++    super(`mcpScript timed out after ${timeoutMs}ms`);
++    this.name = "McpScriptTimeoutError";
++  }
++}
++
++type SearchInput = { query?: unknown; server?: unknown; limit?: unknown; offset?: unknown };
++type DescribeInput = { path?: unknown };
++type WorkerMessage =
++  | { type: "emit"; block: unknown }
++  | { type: "call"; id: number; path: string; args?: unknown }
++  | { type: "search"; id: number; input?: unknown }
++  | { type: "describe"; id: number; input?: unknown }
++  | { type: "done"; returnBlock?: unknown }
++  | { type: "error"; message: string };
++
++type WorkerResultMessage = { type: "result"; id: number; envelope: unknown };
++
++function needsInspectableFormatting(value: unknown, stack = new WeakSet<object>()): boolean {
++  if (value === undefined || typeof value === "bigint" || typeof value === "function" || typeof value === "symbol") return true;
++  if (typeof value !== "object" || value === null) return false;
++  if (stack.has(value)) return true;
++  if (value instanceof Map || value instanceof Set || value instanceof WeakMap || value instanceof WeakSet) return true;
++  stack.add(value);
++  try {
++    return Object.values(value).some((entry) => needsInspectableFormatting(entry, stack));
++  } finally {
++    stack.delete(value);
++  }
++}
++
++function formatValue(value: unknown): string {
++  if (typeof value === "string") return value;
++  try {
++    if (!needsInspectableFormatting(value)) {
++      const json = JSON.stringify(value, null, 2);
++      if (json !== undefined) return json;
++    }
++    return formatWithOptions({ colors: false, depth: 6 }, value);
++  } catch {
++    return "[unserializable value]";
++  }
++}
++
++function toContentBlock(value: unknown): ContentBlock {
++  if (typeof value === "object" && value !== null) {
++    const block = value as Record<string, unknown>;
++    if (block.type === "text" && typeof block.text === "string") {
++      return { type: "text", text: block.text };
++    }
++    if (block.type === "image" && typeof block.data === "string" && typeof block.mimeType === "string") {
++      return { type: "image", data: block.data, mimeType: block.mimeType };
++    }
++  }
++  return { type: "text", text: formatValue(value) };
++}
++
++function textFromContent(content: ContentBlock[]): string {
++  return content
++    .filter((block) => block.type === "text")
++    .map((block) => block.text)
++    .join("\n");
++}
++
++function abortReasonError(reason: unknown): Error {
++  return reason instanceof Error ? reason : new Error(String(reason ?? "MCP request aborted"));
++}
++
++function parseWorkerMessage(value: unknown): WorkerMessage | null {
++  if (typeof value !== "object" || value === null) return null;
++  const message = value as Record<string, unknown>;
++  if (message.type === "emit" && "block" in message) return { type: "emit", block: message.block };
++  if (message.type === "call" && typeof message.id === "number" && typeof message.path === "string") {
++    return "args" in message
++      ? { type: "call", id: message.id, path: message.path, args: message.args }
++      : { type: "call", id: message.id, path: message.path };
++  }
++  if ((message.type === "search" || message.type === "describe") && typeof message.id === "number") {
++    return "input" in message
++      ? { type: message.type, id: message.id, input: message.input }
++      : { type: message.type, id: message.id };
++  }
++  if (message.type === "done") {
++    return "returnBlock" in message ? { type: "done", returnBlock: message.returnBlock } : { type: "done" };
++  }
++  if (message.type === "error" && typeof message.message === "string") {
++    return { type: "error", message: message.message };
++  }
++  return null;
++}
++
++export async function runMcpScript(
++  state: McpExtensionState,
++  code: string,
++  timeoutMs = DEFAULT_MCP_SCRIPT_TIMEOUT_MS,
++  getPiTools?: () => ToolInfo[],
++  signal?: AbortSignal,
++) {
++  const resolvedTimeoutMs = Number.isFinite(timeoutMs) && timeoutMs > 0
++    ? Math.floor(timeoutMs)
++    : DEFAULT_MCP_SCRIPT_TIMEOUT_MS;
++  const output: ContentBlock[] = [];
++  const externalSignal = combineAbortSignals(state.owner?.signal, signal);
++  const timeoutController = new AbortController();
++  const callSignal = combineAbortSignals(externalSignal, timeoutController.signal);
++
++  type ScriptOperation =
++    | { operation: "call"; path: string; ok: true; durationMs: number }
++    | { operation: "call"; path: string; ok: false; error: string; durationMs: number }
++    | { operation: "search"; query: string; ok: true; durationMs: number }
++    | { operation: "search"; query: string; ok: false; error: string; durationMs: number }
++    | { operation: "describe"; path: string; ok: true; durationMs: number }
++    | { operation: "describe"; path: string; ok: false; error: string; durationMs: number };
++  type TrackedScriptOperation = ScriptOperation & { startedAt: number };
++  const calls: TrackedScriptOperation[] = [];
++  const snapshotCalls = (): ScriptOperation[] => calls.map(({ startedAt, ...operation }) => ({
++    ...operation,
++    durationMs: "error" in operation && operation.error === "incomplete"
++      ? Math.max(0, Date.now() - startedAt)
++      : operation.durationMs,
++  }));
++  let callsSnapshot: ScriptOperation[] | undefined;
++  const callTool = async (path: string, args?: Record<string, unknown>) => {
++    // Record before dispatch so calls still in flight at timeout/abort appear in the trace.
++    const startedAt = Date.now();
++    const index = calls.push({ operation: "call", path, ok: false, error: "incomplete", durationMs: 0, startedAt }) - 1;
++    let mcpResult: unknown;
++    const result = await executeCall(state, path, args, undefined, getPiTools, callSignal, "script", {
++      onSuccess(data) { mcpResult = data; },
++    });
++    const details = result.details;
++    if (details.error !== undefined) {
++      const errorCode = String(details.error);
++      const suggestions = Array.isArray(details.suggestions)
++        ? details.suggestions.filter((suggestion): suggestion is string => typeof suggestion === "string")
++        : [];
++      const message = errorCode === "tool_not_found"
++        ? `Tool "${path}" not found. Use await tools.search({ query: "..." }) inside mcpScript.${suggestions.length > 0 ? ` Did you mean: ${suggestions.join(", ")}` : ""}`
++        : typeof details.message === "string"
++          ? details.message
++          : textFromContent(result.content);
++      calls[index] = { operation: "call", path, ok: false, error: errorCode, durationMs: Date.now() - startedAt, startedAt };
++      return {
++        ok: false as const,
++        error: { code: errorCode, message },
++      };
++    }
++    calls[index] = { operation: "call", path, ok: true, durationMs: Date.now() - startedAt, startedAt };
++    return {
++      ok: true as const,
++      data: mcpResult ?? textFromContent(result.content),
++    };
++  };
++
++  const searchTools = (input?: SearchInput) => {
++    const startedAt = Date.now();
++    const query = typeof input?.query === "string" ? input.query : "";
++    let error: unknown;
++    try {
++      if (query.trim() === "") {
++        return { items: [], total: 0, hasMore: false, nextOffset: null };
++      }
++      const server = typeof input?.server === "string" ? input.server : undefined;
++      const limit = typeof input?.limit === "number" ? input.limit : 12;
++      const offset = typeof input?.offset === "number" ? input.offset : 0;
++      const page = paginate(rankToolMatches(state, query, server), offset, limit);
++      return {
++        ...page,
++        items: page.items.map(({ server: matchServer, tool, score }) => ({
++          path: tool.name,
++          name: tool.originalName,
++          server: matchServer,
++          ...(tool.description ? { description: tool.description } : {}),
++          score,
++        })),
++      };
++    } catch (caught) {
++      error = caught;
++      throw caught;
++    } finally {
++      calls.push(error === undefined
++        ? { operation: "search", query, ok: true, durationMs: Date.now() - startedAt, startedAt }
++        : { operation: "search", query, ok: false, error: error instanceof Error ? error.message : String(error), durationMs: Date.now() - startedAt, startedAt });
++    }
++  };
++
++  const describeTool = (input?: DescribeInput) => {
++    const startedAt = Date.now();
++    const path = typeof input?.path === "string" ? input.path : "";
++    let error: unknown;
++    try {
++      const match = resolveDescribeTarget(state, path);
++      if ("tool" in match) {
++        const { server, tool } = match;
++        const inputTypeScript = tool.inputSchema
++          ? renderTsShape(tool.inputSchema) ?? formatSchema(tool.inputSchema)
++          : null;
++        return {
++          path: tool.name,
++          name: tool.originalName,
++          server,
++          ...(tool.description ? { description: tool.description } : {}),
++          ...(inputTypeScript ? { inputTypeScript } : {}),
++        };
++      }
++      const suggestions = path ? rankSuggestions(state, path, 5) : [];
++      error = "tool_not_found";
++      return {
++        path,
++        error: {
++          code: "tool_not_found",
++          message: `Tool not found: ${path}`,
++          suggestions,
++        },
++      };
++    } catch (caught) {
++      error = caught;
++      throw caught;
++    } finally {
++      calls.push(error === undefined
++        ? { operation: "describe", path, ok: true, durationMs: Date.now() - startedAt, startedAt }
++        : { operation: "describe", path, ok: false, error: error instanceof Error ? error.message : String(error), durationMs: Date.now() - startedAt, startedAt });
++    }
++  };
++
++  let worker: Worker | undefined;
++  let timer: ReturnType<typeof setTimeout> | undefined;
++  let removeAbortListener = () => {};
++  let errorCode: "timeout" | "aborted" | "script_error" | undefined;
++  let errorMessage: string | undefined;
++
++  try {
++    if (externalSignal?.aborted) {
++      throw abortReasonError(externalSignal.reason);
++    }
++
++    worker = new Worker(new URL("./mcp-script-worker.mjs", import.meta.url), {
++      workerData: { code },
++      env: {},
++      // The sandbox cannot open files, and the host always terminates this worker.
++      // Disable Node's unmanaged FD bookkeeping, which emits false warnings when
++      // short-lived workers are terminated on Node 24.
++      trackUnmanagedFds: false,
++    });
++    const activeWorker = worker;
++    const execution = new Promise<void>((resolve, reject) => {
++      let completed = false;
++      activeWorker.on("message", (value: unknown) => {
++        const message = parseWorkerMessage(value);
++        if (!message || completed) return;
++        if (message.type === "emit") {
++          output.push(toContentBlock(message.block));
++          return;
++        }
++        if (message.type === "done") {
++          completed = true;
++          if ("returnBlock" in message) output.push(toContentBlock(message.returnBlock));
++          resolve();
++          return;
++        }
++        if (message.type === "error") {
++          completed = true;
++          reject(new Error(message.message));
++          return;
++        }
++
++        void (async () => {
++          let envelope: unknown;
++          if (message.type === "call") {
++            envelope = await callTool(message.path, message.args as Record<string, unknown> | undefined);
++          } else if (message.type === "search") {
++            envelope = searchTools(message.input as SearchInput | undefined);
++          } else {
++            envelope = describeTool(message.input as DescribeInput | undefined);
++          }
++          const response: WorkerResultMessage = { type: "result", id: message.id, envelope };
++          activeWorker.postMessage(response);
++        })().catch(reject);
++      });
++      activeWorker.once("error", reject);
++      activeWorker.once("exit", (code) => {
++        if (!completed && code !== 0) reject(new Error(`mcpScript worker exited with code ${code}`));
++      });
++    });
++    const timeoutError = new McpScriptTimeoutError(resolvedTimeoutMs);
++    const timeout = new Promise<never>((_resolve, reject) => {
++      timer = setTimeout(() => {
++        callsSnapshot = snapshotCalls();
++        timeoutController.abort(timeoutError);
++        void activeWorker.terminate();
++        reject(timeoutError);
++      }, resolvedTimeoutMs);
++    });
++    const aborted = externalSignal
++      ? new Promise<never>((_resolve, reject) => {
++          const onAbort = () => {
++            callsSnapshot = snapshotCalls();
++            void activeWorker.terminate();
++            reject(abortReasonError(externalSignal.reason));
++          };
++          externalSignal.addEventListener("abort", onAbort, { once: true });
++          removeAbortListener = () => externalSignal.removeEventListener("abort", onAbort);
++        })
++      : new Promise<never>(() => {});
++
++    await Promise.race([execution, timeout, aborted]);
++  } catch (error) {
++    if (error instanceof McpScriptTimeoutError) {
++      errorCode = "timeout";
++      errorMessage = `mcpScript timed out after ${resolvedTimeoutMs}ms`;
++    } else if (externalSignal?.aborted) {
++      errorCode = "aborted";
++      errorMessage = error instanceof Error ? error.message : String(error);
++    } else {
++      errorCode = "script_error";
++      errorMessage = error instanceof Error ? error.message : String(error);
++    }
++    output.push({ type: "text", text: errorMessage });
++  } finally {
++    clearTimeout(timer);
++    removeAbortListener();
++    // "incomplete" means the call had not settled when the script finished
++    // (deadline, abort, or early return). Snapshot before aborting stragglers.
++    callsSnapshot ??= snapshotCalls();
++    // A script may finish without awaiting every call; abort leftovers so
++    // parent-side dispatches do not outlive the script.
++    timeoutController.abort(new Error("mcpScript finished"));
++    await worker?.terminate();
++  }
++
++  // Snapshot before the asynchronous output guard; the terminated worker can no longer emit.
++  const guarded = await guardMcpOutput(
++    output.length > 0 ? [...output] : [{ type: "text", text: "(no output)" }],
++    resolveMcpOutputGuardOptions(state.config.settings),
++  );
++  return {
++    content: guarded.content,
++    details: {
++      mode: "script",
++      ...(errorCode ? { error: errorCode, message: errorMessage } : {}),
++      timeoutMs: resolvedTimeoutMs,
++      ...(callsSnapshot.length > 0 ? { calls: callsSnapshot } : {}),
++      ...guardedMcpDetails(guarded),
++    },
++  };
++}
+diff --git a/mcp-panel.ts b/mcp-panel.ts
+index b2a4afe62d5c131224e86b1e1fa18b0886f96e8a..b63a12949bb0694741599783a9ef68ef3ae25aba 100644
+--- a/mcp-panel.ts
++++ b/mcp-panel.ts
+@@ -89,6 +89,7 @@ interface ServerState {
+   ignoredSettings?: string;
+   signInProvider?: string;
+   includeTools?: string[];
++  includeToolsAlso?: string[];
+   excludeTools?: string[];
+   exposeResources: boolean;
+   disabled: boolean;
+@@ -138,7 +139,7 @@ class McpPanelView implements Component {
+     private readonly theme: McpPanelTheme,
+   ) {}
+ 
+-  render(width: number): string[] {
++  render(width: number): readonly string[] {
+     const panelWidth = Math.max(0, width);
+     const innerWidth = Math.max(0, panelWidth - 2);
+     const state = this.getState();
+@@ -502,7 +503,7 @@ class McpPanel {
+       if (serverCache && !this.authOnly && !isServerDisabled(definition)) {
+         for (const tool of serverCache.tools ?? []) {
+           if (!isUiToolVisibleToModel(tool.uiVisibility)) continue;
+-          if (!isToolAllowed(tool.name, serverName, this.prefix, definition.includeTools, definition.excludeTools, this.getOtherCurrentCandidates(serverName, definition, serverCache, tool.name))) {
++          if (!isToolAllowed(tool.name, serverName, this.prefix, definition.includeTools, definition.excludeTools, this.getOtherCurrentCandidates(serverName, definition, serverCache, tool.name), definition.includeToolsAlso)) {
+             continue;
+           }
+ 
+@@ -518,7 +519,7 @@ class McpPanel {
+         if (definition.exposeResources !== false) {
+           for (const resource of serverCache.resources ?? []) {
+             const baseName = `read_${resourceNameToToolName(resource.name)}`;
+-            if (!isToolAllowed(baseName, serverName, this.prefix, definition.includeTools, definition.excludeTools, this.getOtherCurrentCandidates(serverName, definition, serverCache, baseName))) {
++            if (!isToolAllowed(baseName, serverName, this.prefix, definition.includeTools, definition.excludeTools, this.getOtherCurrentCandidates(serverName, definition, serverCache, baseName), definition.includeToolsAlso)) {
+               continue;
+             }
+ 
+@@ -557,6 +558,7 @@ class McpPanel {
+         ...(prov?.ignoredSettings !== undefined ? { ignoredSettings: describeIgnoredSettings(prov)! } : {}),
+         ...(typeof definition.auth === "object" ? { signInProvider: definition.auth.provider } : {}),
+         ...(definition.includeTools !== undefined ? { includeTools: definition.includeTools } : {}),
++        ...(definition.includeToolsAlso !== undefined ? { includeToolsAlso: definition.includeToolsAlso } : {}),
+         ...(definition.excludeTools !== undefined ? { excludeTools: definition.excludeTools } : {}),
+         exposeResources: definition.exposeResources !== false,
+         disabled: serverDisabled,
+@@ -1054,7 +1056,7 @@ class McpPanel {
+     const newTools: ToolState[] = [];
+     for (const tool of entry.tools ?? []) {
+       if (!isUiToolVisibleToModel(tool.uiVisibility)) continue;
+-      if (!isToolAllowed(tool.name, server.name, this.prefix, server.includeTools, server.excludeTools, this.getOtherCurrentCandidates(server.name, server, entry, tool.name))) {
++      if (!isToolAllowed(tool.name, server.name, this.prefix, server.includeTools, server.excludeTools, this.getOtherCurrentCandidates(server.name, server, entry, tool.name), server.includeToolsAlso)) {
+         continue;
+       }
+ 
+@@ -1072,7 +1074,7 @@ class McpPanel {
+     if (server.exposeResources) {
+       for (const resource of entry.resources ?? []) {
+         const baseName = `read_${resourceNameToToolName(resource.name)}`;
+-        if (!isToolAllowed(baseName, server.name, this.prefix, server.includeTools, server.excludeTools, this.getOtherCurrentCandidates(server.name, server, entry, baseName))) {
++        if (!isToolAllowed(baseName, server.name, this.prefix, server.includeTools, server.excludeTools, this.getOtherCurrentCandidates(server.name, server, entry, baseName), server.includeToolsAlso)) {
+           continue;
+         }
+ 
+@@ -1125,7 +1127,7 @@ class McpPanel {
+     };
+   }
+ 
+-  render(width: number): string[] {
++  render(width: number): readonly string[] {
+     return this.view.render(width);
+   }
+ 
+diff --git a/mcp-references.ts b/mcp-references.ts
+index a92ef12e017e13b2797bd0363cd81759feaea70a..13b2b77a03d8d62acb3d53883f9551ae173961cb 100644
+--- a/mcp-references.ts
++++ b/mcp-references.ts
+@@ -171,7 +171,7 @@ function directToolName(
+   prefix: ToolPrefix,
+   selectorIndex: ToolSelectorCandidateIndex | undefined,
+ ): string | undefined {
+-  if (!isToolAllowed(toolName, serverName, prefix, definition.includeTools, definition.excludeTools, selectorIndex)) return undefined;
++  if (!isToolAllowed(toolName, serverName, prefix, definition.includeTools, definition.excludeTools, selectorIndex, definition.includeToolsAlso)) return undefined;
+   return formatToolName(toolName, serverName, prefix);
+ }
+ 
+@@ -225,7 +225,7 @@ function hasAllowedProxyTool(
+ ): boolean {
+   if (toolName === undefined) return true;
+   const matchesAllowedName = (baseName: string) => {
+-    if (!isToolAllowed(baseName, serverName, prefix, definition.includeTools, definition.excludeTools, selectorIndex)) return false;
++    if (!isToolAllowed(baseName, serverName, prefix, definition.includeTools, definition.excludeTools, selectorIndex, definition.includeToolsAlso)) return false;
+     return toolName === formatToolName(baseName, serverName, prefix) || toolName === joinToolName(baseName, serverName, prefix);
+   };
+   if (entry.tools.some((tool: CachedTool) =>
+diff --git a/mcp-script-worker.mjs b/mcp-script-worker.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..cc2913e36d586d7de19f24f5b81b067496d285f5
+--- /dev/null
++++ b/mcp-script-worker.mjs
+@@ -0,0 +1,130 @@
++import { parentPort, workerData } from "node:worker_threads";
++import { formatWithOptions } from "node:util";
++import vm from "node:vm";
++
++const TOOLS_ENUMERATION_ERROR = "tools is not enumerable — use tools.search({ query })";
++const RESERVED_TOOL_PROPS = new Set(["then", "catch", "finally", "toJSON", "toString", "valueOf"]);
++
++// Keep this formatting logic in sync with mcp-code.ts; the standalone worker cannot import the TypeScript host module.
++function needsInspectableFormatting(value, stack = new WeakSet()) {
++  if (value === undefined || typeof value === "bigint" || typeof value === "function" || typeof value === "symbol") return true;
++  if (typeof value !== "object" || value === null) return false;
++  if (stack.has(value)) return true;
++  if (value instanceof Map || value instanceof Set || value instanceof WeakMap || value instanceof WeakSet) return true;
++  stack.add(value);
++  try {
++    return Object.values(value).some((entry) => needsInspectableFormatting(entry, stack));
++  } finally {
++    stack.delete(value);
++  }
++}
++
++function formatValue(value) {
++  if (typeof value === "string") return value;
++  try {
++    if (!needsInspectableFormatting(value)) {
++      const json = JSON.stringify(value, null, 2);
++      if (json !== undefined) return json;
++    }
++    return formatWithOptions({ colors: false, depth: 6 }, value);
++  } catch {
++    return "[unserializable value]";
++  }
++}
++
++function toContentBlock(value) {
++  if (typeof value === "object" && value !== null) {
++    if (value.type === "text" && typeof value.text === "string") {
++      return { type: "text", text: value.text };
++    }
++    if (value.type === "image" && typeof value.data === "string" && typeof value.mimeType === "string") {
++      return { type: "image", data: value.data, mimeType: value.mimeType };
++    }
++  }
++  return { type: "text", text: formatValue(value) };
++}
++
++let nextRequestId = 0;
++const pending = new Map();
++
++parentPort.on("message", (message) => {
++  if (message?.type !== "result" || typeof message.id !== "number") return;
++  const resolve = pending.get(message.id);
++  if (!resolve) return;
++  pending.delete(message.id);
++  resolve(message.envelope);
++});
++
++function request(type, payload) {
++  return new Promise((resolve) => {
++    const id = ++nextRequestId;
++    pending.set(id, resolve);
++    parentPort.postMessage({ type, id, ...payload });
++  });
++}
++
++const tools = new Proxy(Object.create(null), {
++  get(_target, property) {
++    if (property === "search") {
++      return async (input) => request("search", { input });
++    }
++    if (property === "call") {
++      return async (path, args) => {
++        // Invalid paths never reach dispatch and therefore never appear in the call trace.
++        if (typeof path !== "string" || path.trim() === "") {
++          return {
++            ok: false,
++            error: {
++              code: "invalid_tool_path",
++              message: "tools.call(path, args) requires a non-empty tool path.",
++            },
++          };
++        }
++        return request("call", { path, args });
++      };
++    }
++    if (property === "describe") {
++      return async (input) => request("describe", { input });
++    }
++    if (typeof property !== "string" || RESERVED_TOOL_PROPS.has(property)) return undefined;
++    return (args) => request("call", { path: property, args });
++  },
++  ownKeys() {
++    throw new Error(TOOLS_ENUMERATION_ERROR);
++  },
++});
++
++const emit = (value) => {
++  parentPort.postMessage({ type: "emit", block: toContentBlock(value) });
++};
++
++const capturedConsole = Object.freeze({
++  log: (...args) => emit(`[console.log] ${formatWithOptions({ colors: false, depth: 4 }, ...args)}`),
++  info: (...args) => emit(`[console.info] ${formatWithOptions({ colors: false, depth: 4 }, ...args)}`),
++  warn: (...args) => emit(`[console.warn] ${formatWithOptions({ colors: false, depth: 4 }, ...args)}`),
++  error: (...args) => emit(`[console.error] ${formatWithOptions({ colors: false, depth: 4 }, ...args)}`),
++  debug: (...args) => emit(`[console.debug] ${formatWithOptions({ colors: false, depth: 4 }, ...args)}`),
++});
++
++void (async () => {
++  try {
++    const context = vm.createContext(Object.assign(Object.create(null), {
++      tools,
++      emit,
++      console: capturedConsole,
++    }), {
++      codeGeneration: { strings: false, wasm: false },
++      name: "mcpScript",
++    });
++    const script = new vm.Script(`(async () => {\n${workerData.code}\n})()`, { filename: "mcpScript.js" });
++    const returnValue = await Promise.resolve(script.runInContext(context));
++    parentPort.postMessage(returnValue === undefined
++      ? { type: "done" }
++      : { type: "done", returnBlock: toContentBlock(returnValue) });
++  } catch (error) {
++    parentPort.postMessage({
++      type: "error",
++      message: error instanceof Error ? error.message : String(error),
++    });
++  }
++})();
+diff --git a/mcp-setup-panel.ts b/mcp-setup-panel.ts
+index 4ff5b62cdd947d49a1ce9f539f74b81fc7e02793..e866df3106503e6ab98877e5f48b30e32fb54e0a 100644
+--- a/mcp-setup-panel.ts
++++ b/mcp-setup-panel.ts
+@@ -227,7 +227,7 @@ class McpSetupPanelView implements Component {
+     private readonly theme: McpPanelTheme,
+   ) {}
+ 
+-  render(width: number): string[] {
++  render(width: number): readonly string[] {
+     const panelWidth = Math.max(MIN_PANEL_WIDTH, width);
+     const innerWidth = panelWidth - 2;
+     const contentWidth = innerWidth - INSET * 2;
+@@ -1020,7 +1020,7 @@ export class McpSetupPanel {
+     };
+   }
+ 
+-  render(width: number): string[] {
++  render(width: number): readonly string[] {
+     return this.view.render(width);
+   }
+ 
+diff --git a/metadata-cache.ts b/metadata-cache.ts
+index 5a8d4cac6e91a1441c7e6e65367ffa2540b43c2e..e3d78d30ebfea6388dd15626f153af267eddf4e8 100644
+--- a/metadata-cache.ts
++++ b/metadata-cache.ts
+@@ -169,6 +169,7 @@ export function computeServerHash(definition: ServerEntry, environment: NodeJS.P
+     bearerTokenEnv: definition.bearerTokenEnv,
+     exposeResources: definition.exposeResources,
+     includeTools: definition.includeTools,
++    includeToolsAlso: definition.includeToolsAlso,
+     excludeTools: definition.excludeTools,
+     // Servers may list different tools when the host has no UI. Only false is hashed so other caches stay valid.
+     ...(definition.openUi === false ? { openUi: false } : {}),
+@@ -335,7 +336,7 @@ export function reconstructToolMetadata(
+   serverName: string,
+   entry: ServerCacheEntry,
+   prefix: ToolPrefix,
+-  definition: Pick<ServerEntry, "exposeResources" | "includeTools" | "excludeTools" | "toolPrefix">,
++  definition: Pick<ServerEntry, "exposeResources" | "includeTools" | "includeToolsAlso" | "excludeTools" | "toolPrefix">,
+   configuredServers?: Record<string, ServerEntry>,
+   cache?: MetadataCache,
+   sharedSelectorCandidateIndex?: ToolSelectorCandidateIndex,
+@@ -344,6 +345,7 @@ export function reconstructToolMetadata(
+   const effectivePrefix = resolveToolPrefix(definition, prefix);
+   const hasToolFilters =
+     (Array.isArray(definition.includeTools) && definition.includeTools.length > 0) ||
++    (Array.isArray(definition.includeToolsAlso) && definition.includeToolsAlso.length > 0) ||
+     (Array.isArray(definition.excludeTools) && definition.excludeTools.length > 0);
+   const selectorCandidateIndex = hasToolFilters
+     ? sharedSelectorCandidateIndex ?? (configuredServers && cache
+@@ -356,7 +358,7 @@ export function reconstructToolMetadata(
+     if (!isUiToolVisibleToModel(tool.uiVisibility)) {
+       continue;
+     }
+-    if (!isToolAllowed(tool.name, serverName, effectivePrefix, definition.includeTools, definition.excludeTools, selectorCandidateIndex)) {
++    if (!isToolAllowed(tool.name, serverName, effectivePrefix, definition.includeTools, definition.excludeTools, selectorCandidateIndex, definition.includeToolsAlso)) {
+       continue;
+     }
+ 
+@@ -379,7 +381,7 @@ export function reconstructToolMetadata(
+     for (const resource of entry.resources ?? []) {
+       if (!resource?.name || !resource?.uri) continue;
+       const baseName = `read_${resourceNameToToolName(resource.name)}`;
+-      if (!isToolAllowed(baseName, serverName, effectivePrefix, definition.includeTools, definition.excludeTools, selectorCandidateIndex)) {
++      if (!isToolAllowed(baseName, serverName, effectivePrefix, definition.includeTools, definition.excludeTools, selectorCandidateIndex, definition.includeToolsAlso)) {
+         continue;
+       }
+ 
+@@ -450,11 +452,11 @@ export function isExecutorAppToolAllowed(
+   tool: Pick<CachedExecutorAppTool, "canonicalPath">,
+   serverName: string,
+   effectivePrefix: ToolPrefix,
+-  definition: Pick<ServerEntry, "includeTools" | "excludeTools">,
++  definition: Pick<ServerEntry, "includeTools" | "includeToolsAlso" | "excludeTools">,
+   selectorCandidateIndex?: ToolSelectorCandidateIndex,
+ ): boolean {
+   return !isExecutorOwnTool(tool)
+-    && isToolAllowed(tool.canonicalPath, serverName, effectivePrefix, definition.includeTools, definition.excludeTools, selectorCandidateIndex);
++    && isToolAllowed(tool.canonicalPath, serverName, effectivePrefix, definition.includeTools, definition.excludeTools, selectorCandidateIndex, definition.includeToolsAlso);
+ }
+ 
+ export function createCachedToolSelectorCandidateIndex(
+diff --git a/package-mcp-loader.ts b/package-mcp-loader.ts
+index 42735398567f2c232f5b442e378e9f6a5e1afdaf..87b635423a7ca089d731bd33ac04572c83247f61 100644
+--- a/package-mcp-loader.ts
++++ b/package-mcp-loader.ts
+@@ -1,8 +1,11 @@
+-import { existsSync, readFileSync, statSync } from "node:fs";
++import { existsSync, statSync } from "node:fs";
+ import { isAbsolute, join, resolve } from "node:path";
+ import { getAgentDir, getConfigDirName } from "./agent-dir.ts";
+ import type { McpConfig, ServerEntry } from "./types.ts";
+ import { parseJsonWithComments, resolveContainedPath, resolveRealContainedPath } from "./utils.ts";
++import { readConfigFile as readFileSync } from "./config-reader.ts";
++import type { McpConfigProblem } from "./config.ts";
++type ProblemReporter = (problem: McpConfigProblem) => void;
+ 
+ interface PackageSetting {
+   source: string;
+@@ -23,16 +26,16 @@ export interface LoadedPackageMcpConfig extends McpConfig {
+   serverSources: Map<string, PackageServerSource>;
+ }
+ 
+-export function loadPackageMcpConfigs(cwd = process.cwd()): LoadedPackageMcpConfig {
++export function loadPackageMcpConfigs(cwd = process.cwd(), report?: ProblemReporter): LoadedPackageMcpConfig {
+   const mcpServers: Record<string, ServerEntry> = {};
+   const serverSources = new Map<string, PackageServerSource>();
+   const seen = new Set<string>();
+ 
+   for (const packageSource of getConfiguredPackageRoots(cwd)) {
+     const { packageRoot } = packageSource;
+-    const manifest = readPackageManifest(packageRoot);
++    const manifest = readPackageManifest(packageRoot, report);
+     if (!manifest || typeof manifest.name !== "string" || !manifest.name) continue;
+-    const paths = getManifestMcpPaths(manifest.pi?.mcp, manifest.name);
++    const paths = getManifestMcpPaths(manifest.pi?.mcp, manifest.name, report, join(packageRoot, "package.json"));
+     if (!paths) continue;
+ 
+     const packagePrefix = formatPackageName(manifest.name);
+@@ -41,15 +44,17 @@ export function loadPackageMcpConfigs(cwd = process.cwd()): LoadedPackageMcpConf
+       const configPath = resolvePackageConfigPath(packageRoot, path);
+       if (!configPath) {
+         console.warn(`Pi package ${manifest.name} skips MCP config ${path}: file must stay inside the package`);
++        report?.({ kind: "read", path: resolve(packageRoot, path), message: `Pi package ${manifest.name} skips MCP config ${path}: file must stay inside the package` });
+         continue;
+       }
+ 
+-      const config = readMcpConfig(configPath, manifest.name);
++      const config = readMcpConfig(configPath, manifest.name, report);
+       if (!config) continue;
+       for (const [serverName, server] of Object.entries(config.mcpServers)) {
+         const normalizedName = `${packagePrefix}__${formatServerName(serverName)}`;
+         if (packageServers.has(normalizedName) || seen.has(normalizedName)) {
+           console.warn(`Pi package ${manifest.name} skips duplicate normalized MCP server ${normalizedName}`);
++          report?.({ kind: "validation", path: configPath, message: `Pi package ${manifest.name} skips duplicate normalized MCP server ${normalizedName}` });
+           continue;
+         }
+         packageServers.add(normalizedName);
+@@ -63,7 +68,7 @@ export function loadPackageMcpConfigs(cwd = process.cwd()): LoadedPackageMcpConf
+   return { mcpServers, serverSources };
+ }
+ 
+-function getConfiguredPackageRoots(cwd: string): PackageServerSource[] {
++export function getConfiguredPackageRoots(cwd: string): PackageServerSource[] {
+   const roots: PackageServerSource[] = [];
+   for (const [settingsPath, scope] of [
+     [join(cwd, getConfigDirName(), "settings.json"), "project"],
+@@ -116,59 +121,70 @@ function resolvePackageRoot(source: string, scope: "user" | "project", cwd: stri
+   return isAbsolute(source) ? resolve(source) : resolve(baseDir, source);
+ }
+ 
+-function readPackageManifest(packageRoot: string): PackageManifest | null {
+-  const manifest = readOptionalJson(join(packageRoot, "package.json"), `Pi package manifest ${packageRoot}`);
++export function readPackageManifest(packageRoot: string, report?: ProblemReporter): PackageManifest | null {
++  const manifest = readOptionalJson(join(packageRoot, "package.json"), `Pi package manifest ${packageRoot}`, report);
+   return manifest && typeof manifest === "object" && !Array.isArray(manifest) ? manifest as PackageManifest : null;
+ }
+ 
+-function getManifestMcpPaths(value: unknown, packageName: string): string[] | null {
++export function getManifestMcpPaths(value: unknown, packageName: string, report?: ProblemReporter, path = "package.json"): string[] | null {
+   const paths = typeof value === "string" ? [value] : Array.isArray(value) && value.every((path): path is string => typeof path === "string") ? value : null;
+-  if (value !== undefined && !paths) console.warn(`Pi package ${packageName} ignores invalid pi.mcp manifest entry`);
++  if (value !== undefined && !paths) {
++    const message = `Pi package ${packageName} ignores invalid pi.mcp manifest entry`;
++    console.warn(message);
++    report?.({ kind: "validation", path, message });
++  }
+   return paths;
+ }
+ 
+-function readMcpConfig(path: string, packageName: string): McpConfig | null {
+-  const config = readRequiredJson(path, `Pi package ${packageName} MCP config`);
++export function readMcpConfig(path: string, packageName: string, report?: ProblemReporter): McpConfig | null {
++  const config = readRequiredJson(path, `Pi package ${packageName} MCP config`, report);
+   if (!config || typeof config !== "object" || Array.isArray(config)) {
+-    throw new Error(`Pi package ${packageName} MCP config ${path} must be a JSON object`);
++    const message = `Pi package ${packageName} MCP config ${path} must be a JSON object`;
++    report?.({ kind: "validation", path, message });
++    throw new Error(message);
+   }
+   const servers = (config as { mcpServers?: unknown }).mcpServers;
+   if (!servers || typeof servers !== "object" || Array.isArray(servers)) {
+-    throw new Error(`Pi package ${packageName} MCP config ${path} must contain a JSON object mcpServers field`);
++    const message = `Pi package ${packageName} MCP config ${path} must contain a JSON object mcpServers field`;
++    report?.({ kind: "validation", path, message });
++    throw new Error(message);
+   }
+   const mcpServers: Record<string, ServerEntry> = {};
+   for (const [name, server] of Object.entries(servers)) {
+     if (!server || typeof server !== "object" || Array.isArray(server)) {
+-      throw new Error(`Pi package ${packageName} MCP config ${path} server ${name} must be a JSON object`);
++      const message = `Pi package ${packageName} MCP config ${path} server ${name} must be a JSON object`;
++      report?.({ kind: "validation", path, message });
++      throw new Error(message);
+     }
+     mcpServers[name] = server as ServerEntry;
+   }
+   return { mcpServers };
+ }
+ 
+-function readRequiredJson(path: string, description: string): unknown {
++function readRequiredJson(path: string, description: string, report?: ProblemReporter): unknown {
+   try {
+     return parseJsonWithComments(readFileSync(path, "utf8"));
+   } catch (error) {
++    report?.({ kind: error instanceof SyntaxError ? "parse" : "read", path, message: String(error) });
+     throw new Error(`${description} ${path} contains invalid JSON: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+   }
+ }
+ 
+-function readOptionalJson(path: string, description: string): unknown | undefined {
++function readOptionalJson(path: string, description: string, report?: ProblemReporter): unknown | undefined {
+   if (!existsSync(path)) return undefined;
+-  return readRequiredJson(path, description);
++  return readRequiredJson(path, description, report);
+ }
+ 
+-function resolvePackageConfigPath(packageRoot: string, path: string): string | null {
++export function resolvePackageConfigPath(packageRoot: string, path: string): string | null {
+   const lexicalPath = resolveContainedPath(packageRoot, path);
+   if (!lexicalPath || !existsSync(lexicalPath) || !statSync(lexicalPath).isFile()) return null;
+   return resolveRealContainedPath(packageRoot, lexicalPath);
+ }
+ 
+-function formatPackageName(name: string): string {
++export function formatPackageName(name: string): string {
+   return name.replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^[_-]+|[_-]+$/g, "") || "package";
+ }
+ 
+-function formatServerName(name: string): string {
++export function formatServerName(name: string): string {
+   return name.replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^[_-]+|[_-]+$/g, "") || "server";
+ }
+diff --git a/package.json b/package.json
+index 4c1e22891cd96aed151c890f62b033479722dddf..70cbdfde5a9c5007cac2cb6aa183317341ec130d 100644
+--- a/package.json
++++ b/package.json
+@@ -5,16 +5,13 @@
+   "type": "module",
+   "types": "./index.ts",
+   "exports": {
++    "./management": "./management.ts",
+     ".": {
+       "types": "./index.ts",
+       "import": "./index.ts",
+       "default": "./index.ts"
+     },
+-    "./types": {
+-      "types": "./dist/types.d.ts",
+-      "import": "./dist/types.js",
+-      "default": "./dist/types.js"
+-    },
++    "./types": "./types.ts",
+     "./oauth": {
+       "types": "./oauth.ts",
+       "import": "./oauth.ts",
+@@ -25,16 +22,8 @@
+       "import": "./host-managed.ts",
+       "default": "./host-managed.ts"
+     },
+-    "./config": {
+-      "types": "./dist/config.d.ts",
+-      "import": "./dist/config.js",
+-      "default": "./dist/config.js"
+-    },
+-    "./metadata-cache": {
+-      "types": "./dist/metadata-cache.d.ts",
+-      "import": "./dist/metadata-cache.js",
+-      "default": "./dist/metadata-cache.js"
+-    }
++    "./config": "./config.ts",
++    "./metadata-cache": "./metadata-cache.ts"
+   },
+   "license": "MIT",
+   "author": "Nico Bailon",
+diff --git a/proxy-modes.ts b/proxy-modes.ts
+index 7f60039d51a65a2405c2cd84e69cd10e23a2df28..2459591d8bc0cb072ea7fbbf6070e6894ac5bf97 100644
+--- a/proxy-modes.ts
++++ b/proxy-modes.ts
+@@ -1655,7 +1655,7 @@ export async function executeCall(
+     };
+   }
+ 
+-  const callIdentity = toolMeta.resourceUri
++  const callIdentity: Record<string, string> & { server: string } = toolMeta.resourceUri
+     ? { server: serverName, resourceUri: toolMeta.resourceUri, canonicalTool: toolMeta.name }
+     : { server: serverName, tool: toolMeta.originalName, canonicalTool: toolMeta.name };
+ 
+diff --git a/secure-keyring.ts b/secure-keyring.ts
+index 53968ee60ededbcddd679d551dc8acae1a61313d..7c61407e6ad54d316b837f41399c6cbb0c354ec2 100644
+--- a/secure-keyring.ts
++++ b/secure-keyring.ts
+@@ -80,6 +80,8 @@ function recoverKeyring(operation: "read" | "write" | "remove", service: string,
+       input: `${JSON.stringify({ operation, service, account, payload })}\n`,
+       encoding: "utf8",
+       stdio: "pipe",
++      // Not in the project: Bun would take over the bunfig.toml found there.
++      cwd: dirname(fileURLToPath(helper)),
+       shell: false,
+       timeout: 10_000,
+       killSignal: "SIGKILL",
+diff --git a/semantic-search.ts b/semantic-search.ts
+index ab24dca97f4f30493779e416c5acede86c8e93dc..4d5654fffde1bb8b77b25e3557997a28b646c6a1 100644
+--- a/semantic-search.ts
++++ b/semantic-search.ts
+@@ -233,7 +233,7 @@ export async function semanticSearch(
+   const choice = resolveSemanticClassifier(registry, settings.model);
+   if (!choice.ok) return choice;
+   const { provider, model } = choice;
+-  const allowedServers = new Set(settings.allowedServers);
++  const allowedServers = new Set<string>(settings.allowedServers);
+   const eligible = eligibleMatches(state, server, allowedServers);
+   if (eligible.length === 0) {
+     return { ok: false, error: { code: "no_eligible_tools", message: "Semantic search has no eligible cached tools from the allowed servers. Connect an allowed server or update settings.semanticSearch.allowedServers." } };
+diff --git a/state.ts b/state.ts
+index 9cf1377b31f9a39b7c7681695db5363f1619eb6d..a6ab653bfcdd10311309ea953ca61e25afb01f2a 100644
+--- a/state.ts
++++ b/state.ts
+@@ -28,7 +28,7 @@ export type SendMessageFn = (
+     details?: unknown;
+   },
+   options?: { triggerTurn?: boolean; deliverAs?: "steer" | "followUp" | "nextTurn" }
+-) => void;
++) => void | Promise<void>;
+ 
+ export interface McpExtensionState {
+   owner: McpRuntimeOwner;
+diff --git a/task-entries.ts b/task-entries.ts
+index 4f06dd5b0488b70164a3eb520b07fd8b5ddd57a5..b16ed4ff5cbb544bf967e0b5ec2e05ecc8311877 100644
+--- a/task-entries.ts
++++ b/task-entries.ts
+@@ -80,7 +80,7 @@ export function pendingTaskEntry(sessionId: string, task: HandedOffTask): McpTas
+  * since: for each key the later of its pending entry and its delivered
+  * outcome message decides. Entries are untrusted session data, so invalid ones are ignored.
+  */
+-export function pendingTasksFromBranch(branchEntries: readonly unknown[], sessionId: string): HandedOffTask[] {
++export function pendingTasksFromBranch(branchEntries: readonly unknown[], sessionId: string, sessionEntries?: readonly unknown[]): HandedOffTask[] {
+   const pending = new Map<string, McpTaskEntryV1>();
+   for (const entry of branchEntries) {
+     if (!isRecord(entry)) continue;
+@@ -92,6 +92,11 @@ export function pendingTasksFromBranch(branchEntries: readonly unknown[], sessio
+       pending.set(entry.data.key, entry.data);
+     }
+   }
++  for (const entry of sessionEntries ?? []) {
++    if (!isRecord(entry)) continue;
++    const key = deliveredTaskKey(entry);
++    if (key !== undefined) pending.delete(key);
++  }
+   return [...pending.values()].map(entry => ({
+     key: entry.key,
+     server: entry.server,
+diff --git a/task-jobs.ts b/task-jobs.ts
+index dee1bf52aa76da5da42629c3db25d544d466530b..a3cd1bc091c4007304c97451a8625b4a2084a5d6 100644
+--- a/task-jobs.ts
++++ b/task-jobs.ts
+@@ -132,6 +132,8 @@ export class BackgroundTaskRegistry {
+     private readonly onChange: () => void = () => {},
+     /** Records a task handed off by a stopping session. Without it, stopping the session cancels its tasks. */
+     private readonly persistHandedOff?: (task: HandedOffTask) => void,
++    private readonly persistOnStart = false,
++    private readonly trackStart?: (delta: number, key: string) => void,
+   ) {}
+ 
+   get size(): number {
+@@ -156,12 +158,24 @@ export class BackgroundTaskRegistry {
+    * delivered and the count released.
+    */
+   start(task: BackgroundTaskStart): Promise<void> {
+-    return new Promise((finish) => {
++    const key = `${task.server}/${task.taskId}`;
++    this.trackStart?.(1, key);
++    const completion = new Promise<void>((finish) => {
+       const { execution, ...rest } = task;
+       const entry = this.entry(rest, finish);
+       if (this.stopping) void this.persistOnStop(entry, execution);
+-      else this.follow(entry, entry.generation, execution);
++      else {
++        if (this.persistOnStart && this.persistHandedOff) {
++          try {
++            this.persistHandedOff({ key: entry.info.key, server: entry.server, tool: entry.tool, reference: execution.serializeReference() });
++          } catch (error) {
++            logger.warn(`MCP task ${entry.info.key} could not be recorded: ${error instanceof Error ? error.message : String(error)}`);
++          }
++        }
++        this.follow(entry, entry.generation, execution);
++      }
+     });
++    return this.trackStart ? completion.finally(() => this.trackStart?.(-1, key)) : completion;
+   }
+ 
+   /**
+@@ -226,7 +240,9 @@ export class BackgroundTaskRegistry {
+ 
+   private async persistOnStop(entry: TaskEntry, execution: BackgroundToolExecution): Promise<void> {
+     try {
+-      await execution.handoff((reference) => this.persistHandedOff!({ key: entry.info.key, server: entry.server, tool: entry.tool, reference }));
++      await execution.handoff((reference) => {
++        if (!this.persistOnStart) this.persistHandedOff!({ key: entry.info.key, server: entry.server, tool: entry.tool, reference });
++      });
+       await execution.result();
+     } catch (error) {
+       // Still owned by its task session, whose teardown cancels it.
+@@ -317,10 +333,10 @@ export class BackgroundTaskRegistry {
+           // persists its tasks has taken the entry over by now, so this cancel is only for one that doesn't.
+           // The replaced connection stays open until handOver returns, and a detached execution can still cancel.
+           await old.cancel().catch(() => {});
+-          this.deliver(entry, "cancelled", await entry.guard(`The connection to ${entry.server} closed.`));
++          await this.deliver(entry, "cancelled", await entry.guard(`The connection to ${entry.server} closed.`));
+         } else {
+           logger.warn(`MCP task ${entry.info.key} could not be resumed: ${error instanceof Error ? error.message : String(error)}`);
+-          this.deliver(entry, "unknown", await entry.guard(`${unfollowableReason(entry.server, session, error)}. Calling the tool again may repeat the work.`));
++          await this.deliver(entry, "unknown", await entry.guard(`${unfollowableReason(entry.server, session, error)}. Calling the tool again may repeat the work.`));
+         }
+       } finally {
+         this.release(entry);
+@@ -358,16 +374,16 @@ export class BackgroundTaskRegistry {
+         this.remove(entry);
+         if (outcome.status === "completed") {
+           const { resultType: _resultType, ...result } = outcome.result as Record<string, unknown>;
+-          this.deliver(entry, "completed", await entry.render(result));
++          await this.deliver(entry, "completed", await entry.render(result));
+         } else if (outcome.status === "failed" && !(outcome.error.cause instanceof TaskExecutionClosedError)) {
+-          this.deliver(entry, "failed", await entry.guard(outcome.error.message));
++          await this.deliver(entry, "failed", await entry.guard(outcome.error.message));
+         } else {
+           const reason = outcome.status === "failed"
+             ? `The connection to ${entry.server} closed.`
+             : entry.stoppedBy !== undefined
+               ? `Stopped by ${entry.stoppedBy}.`
+               : outcome.task?.statusMessage ?? "Cancelled by the server.";
+-          this.deliver(entry, "cancelled", await entry.guard(reason));
++          await this.deliver(entry, "cancelled", await entry.guard(reason));
+         }
+       })
+       .catch((error: unknown) => {
+@@ -379,9 +395,9 @@ export class BackgroundTaskRegistry {
+       });
+   }
+ 
+-  private deliver(entry: TaskEntry, status: keyof typeof OUTCOME_ERRORS, body: RenderedTaskResult): void {
++  private deliver(entry: TaskEntry, status: keyof typeof OUTCOME_ERRORS, body: RenderedTaskResult): void | Promise<void> {
+     const error = OUTCOME_ERRORS[status];
+-    this.sendMessage({
++    return this.sendMessage({
+       customType: MCP_TASK_RESULT_TYPE,
+       display: true,
+       content: [{ type: "text", text: `MCP task ${entry.taskId} (${entry.server}/${entry.tool}) ${status === "unknown" ? "outcome unknown" : status}.` }, ...body.content],
+diff --git a/tool-metadata.ts b/tool-metadata.ts
+index 0621bc9ae48469ada1c81da7801d9a4791b63943..8fab20d7ba725e9d32e31ef78582faec159e240f 100644
+--- a/tool-metadata.ts
++++ b/tool-metadata.ts
+@@ -22,6 +22,7 @@ export function buildToolMetadata(
+   const effectivePrefix = resolveToolPrefix(definition, prefix);
+   const hasToolFilters =
+     (Array.isArray(definition.includeTools) && definition.includeTools.length > 0) ||
++    (Array.isArray(definition.includeToolsAlso) && definition.includeToolsAlso.length > 0) ||
+     (Array.isArray(definition.excludeTools) && definition.excludeTools.length > 0);
+   const selectorCandidateIndex = hasToolFilters && configuredServers ? (() => {
+     const candidates = new Set<string>();
+@@ -81,7 +82,7 @@ export function buildToolMetadata(
+       failedTools.push("(unnamed)");
+       continue;
+     }
+-    if (!isToolAllowed(tool.name, serverName, effectivePrefix, definition.includeTools, definition.excludeTools, selectorCandidateIndex)) {
++    if (!isToolAllowed(tool.name, serverName, effectivePrefix, definition.includeTools, definition.excludeTools, selectorCandidateIndex, definition.includeToolsAlso)) {
+       continue;
+     }
+ 
+@@ -114,7 +115,7 @@ export function buildToolMetadata(
+   if (definition.exposeResources !== false) {
+     for (const resource of resources) {
+       const baseName = `read_${resourceNameToToolName(resource.name)}`;
+-      if (!isToolAllowed(baseName, serverName, effectivePrefix, definition.includeTools, definition.excludeTools, selectorCandidateIndex)) {
++      if (!isToolAllowed(baseName, serverName, effectivePrefix, definition.includeTools, definition.excludeTools, selectorCandidateIndex, definition.includeToolsAlso)) {
+         continue;
+       }
+ 
+diff --git a/tool-result-renderer.ts b/tool-result-renderer.ts
+index 3310c6ee0d7ab8ee199ace2cf6190590ace5bc08..1de27a0973f639b31dc8d1c1c38f4636d77770aa 100644
+--- a/tool-result-renderer.ts
++++ b/tool-result-renderer.ts
+@@ -146,7 +146,7 @@ class CollapsibleText implements Component {
+     this.footerText = new Text(`${ellipsis}\n${expandHint}`, 0, 0);
+   }
+ 
+-  render(width: number): string[] {
++  render(width: number): readonly string[] {
+     if (this.expanded) {
+       return this.fullText.render(width);
+     }
+diff --git a/types.ts b/types.ts
+index b467375ed013b5b6675300f6edef7260fd271861..9bd04ce9d47b9d016306c2dae7ae0c1701051421 100644
+--- a/types.ts
++++ b/types.ts
+@@ -483,6 +483,7 @@ export interface ServerEntry {
+   toolPrefix?: ToolPrefix;
+   // Include/exclude specific MCP tools/resources by original or prefixed name
+   includeTools?: string[];
++  includeToolsAlso?: string[];
+   excludeTools?: string[];
+   /**
+    * Extra search keywords per tool, keyed by original name, prefixed name, or
+@@ -617,6 +618,7 @@ export interface McpToolApprovalRequest {
+ }
+ 
+ export interface McpSettings {
++  scriptMode?: boolean;
+   /** Admission policy for unapproved project-local MCP servers. Only user-global config may set this. */
+   projectServers?: "ask" | "allow";
+   toolPrefix?: ToolPrefix;
+@@ -755,6 +757,8 @@ export interface McpConfig {
+ export interface McpAdapterOptions {
+   config?: McpConfig;
+   configPath?: string;
++  backgroundTasks?: boolean;
++  proxyOnly?: boolean;
+ }
+ 
+ // Alias for clarity
+@@ -1262,7 +1266,21 @@ export function isToolAllowed(
+   includeTools?: unknown,
+   excludeTools?: unknown,
+   otherCurrentCandidates?: ToolSelectorCandidateContext,
++  includeToolsAlso?: unknown,
+ ): boolean {
+   return isToolIncluded(toolName, serverName, prefix, includeTools, otherCurrentCandidates)
++    && isToolIncluded(toolName, serverName, prefix, includeToolsAlso, otherCurrentCandidates)
+     && !isToolExcluded(toolName, serverName, prefix, excludeTools, otherCurrentCandidates);
+ }
++
++export const MCP_RESOLVE_CONFIG_EVENT = "pi-mcp-adapter:resolve-config:v1";
++export interface McpResolveConfigRequest {
++  version: 1;
++  provide(config: McpConfig, revision?: string, options?: Pick<McpAdapterOptions, "backgroundTasks" | "proxyOnly">): void;
++}
++
++export const MCP_BACKGROUND_TASKS_EVENT = "pi-mcp-adapter:background-tasks:v1";
++export interface McpBackgroundTasksEvent {
++  sessionId: string;
++  count: number;
++}

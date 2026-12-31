@@ -1,0 +1,210 @@
+/*
+ * Deleting worktrees: one of them, with what stands in the way, and the table of every
+ * worktree and branch of a repository.
+ */
+
+@layer components {
+  .delete-worktree__place > code {
+    display: block;
+    overflow: hidden;
+    color: var(--ink);
+    font: 400 var(--type-meta) / 1.6 var(--font-machine);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The end of a path says more than its start, so the start is what gives way. */
+  .delete-worktree__place > code + code {
+    direction: rtl;
+    color: var(--text-muted);
+    font-size: var(--type-machine);
+    text-align: left;
+  }
+
+  .delete-worktree__well {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 14px 22px 0;
+    border-radius: var(--radius);
+    padding: 4px 6px 4px 14px;
+    background: var(--well);
+    color: var(--ink);
+    font: 400 var(--type-body) / 1.4 var(--font-chrome);
+  }
+
+  .delete-worktree__well + .delete-worktree__well {
+    margin-top: 6px;
+  }
+
+  .delete-worktree__well--changes {
+    background: var(--rust-ground);
+  }
+
+  .delete-worktree__well > strong {
+    flex: none;
+    color: var(--rust-readable);
+    font-weight: 500;
+  }
+
+  .delete-worktree__well > :is(code, span:not(.status-dot, .tooltip-trigger)) {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .delete-worktree__well > code {
+    color: var(--text-secondary);
+    font: 400 var(--type-meta) / 1.4 var(--font-machine);
+  }
+
+  .delete-worktree__well > code[data-discarded="true"] {
+    text-decoration: line-through;
+  }
+
+  .delete-worktree__choices {
+    margin: 8px 12px 0;
+  }
+
+  .delete-worktree__loss:checked + .checkbox__box {
+    border-color: var(--failure);
+    background: var(--failure);
+  }
+
+  .delete-worktree__loss:checked ~ .checkbox__label {
+    color: var(--failure-readable);
+  }
+
+  .delete-worktree__git {
+    max-height: 160px;
+    margin: 10px 22px 0;
+    border-radius: var(--radius);
+    padding: 10px 14px;
+    background: var(--well);
+    color: var(--text-secondary);
+    font: 400 var(--type-meta) / 1.6 var(--font-machine);
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .worktree-manager__filters {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    padding: 0 22px 10px;
+  }
+
+  .worktree-manager__body {
+    min-height: 0;
+    padding: 0 12px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-color: var(--rule-input) transparent;
+    scrollbar-width: thin;
+  }
+
+  .worktree-manager__body > .dialog__error {
+    padding: 0 10px 8px;
+    font: 400 var(--type-small) / 1.5 var(--font-chrome);
+  }
+
+  .worktree-manager__table {
+    width: 100%;
+    min-width: 640px;
+    border-collapse: separate;
+    border-spacing: 0;
+    color: var(--text-secondary);
+    font: 400 var(--type-small) / 1.4 var(--font-chrome);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .worktree-manager__table th,
+  .worktree-manager__table td {
+    padding: 8px 10px;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .worktree-manager__table th {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    background: var(--raised);
+    color: var(--text-muted);
+    font: 500 var(--type-meta) / 1.3 var(--font-chrome);
+  }
+
+  .worktree-manager__table td:first-child {
+    width: 1px;
+    padding-right: 0;
+    border-radius: var(--radius) 0 0 var(--radius);
+  }
+
+  .worktree-manager__table td:last-child {
+    border-radius: 0 var(--radius) var(--radius) 0;
+  }
+
+  .worktree-manager__table td:nth-child(2) {
+    width: 100%;
+    max-width: 0;
+  }
+
+  .worktree-manager__table tbody tr:hover > td {
+    background: var(--select-ground);
+  }
+
+  .worktree-manager__table .checkbox {
+    padding: 0;
+    background: none;
+  }
+
+  .worktree-manager__branch {
+    display: flex;
+    gap: 10px;
+    color: var(--ink);
+  }
+
+  .worktree-manager__branch > code {
+    min-width: 0;
+    overflow: hidden;
+    font: 400 var(--type-meta) / 1.5 var(--font-machine);
+    text-overflow: ellipsis;
+  }
+
+  .worktree-manager__branch > span {
+    flex: none;
+    color: var(--text-muted);
+    font-size: var(--type-meta);
+  }
+
+  .worktree-manager__path {
+    overflow: hidden;
+    color: var(--text-muted);
+    font: 400 var(--type-machine) / 1.5 var(--font-machine);
+    text-overflow: ellipsis;
+  }
+
+  .worktree-manager__table .dialog__error {
+    white-space: normal;
+  }
+
+  .worktree-manager__drift {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+
+  .worktree-manager__drift + .worktree-manager__drift {
+    margin-left: 8px;
+  }
+
+  .worktree-manager__drift > svg {
+    width: 12px;
+    height: 12px;
+    color: var(--text-muted);
+  }
+}

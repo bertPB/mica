@@ -1,0 +1,475 @@
+@layer components {
+  /*
+   * GitHub items wear GitHub's own state colours, so a chip reads the way it does on
+   * github.com: open green, merged PR or closed issue purple, closed PR red, draft grey.
+   */
+  :is(.github-ref, .github-item, .github-peek, .github-peek__body, .github-session__trigger) {
+    --gh-tone: var(--text-muted);
+  }
+
+  :is(
+    .github-ref,
+    .github-item,
+    .github-peek,
+    .github-peek__body,
+    .github-session__trigger
+  )[data-state="open"] {
+    --gh-tone: var(--github-open);
+  }
+
+  :is(.github-ref, .github-item, .github-peek, .github-peek__body, .github-session__trigger):is(
+    [data-state="merged"],
+    [data-state="done"]
+  ) {
+    --gh-tone: var(--github-done);
+  }
+
+  :is(
+    .github-ref,
+    .github-item,
+    .github-peek,
+    .github-peek__body,
+    .github-session__trigger
+  )[data-state="closed"] {
+    --gh-tone: var(--github-closed);
+  }
+
+  :is(
+    .github-ref,
+    .github-item,
+    .github-peek,
+    .github-peek__body,
+    .github-session__trigger
+  )[data-state="draft"] {
+    --gh-tone: var(--github-draft);
+  }
+
+  .github-glyph {
+    flex: none;
+    width: 14px;
+    height: 14px;
+  }
+
+  /* ---- A reference in prose -------------------------------------------------- */
+
+  .github-ref {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    vertical-align: -0.28em;
+    padding: 1px 7px 1px 5px;
+    border-radius: var(--radius-sm);
+    background: color-mix(in oklab, var(--gh-tone) 9%, var(--surface));
+    color: var(--ink);
+    font-size: 0.95em;
+    font-weight: 500;
+    line-height: 1.45;
+    text-decoration: none;
+    transition: background-color var(--motion-fast) var(--ease-enter);
+  }
+
+  .github-ref:hover {
+    background: color-mix(in oklab, var(--gh-tone) 16%, var(--surface));
+  }
+
+  .github-ref > .github-glyph {
+    color: var(--gh-tone);
+  }
+
+  .github-ref__text {
+    min-width: 0;
+    max-width: 30ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .github-ref__num {
+    flex: none;
+    font-family: var(--font-machine);
+    font-size: 0.82em;
+    font-variant-numeric: tabular-nums;
+    color: color-mix(in oklab, var(--gh-tone) 65%, var(--text-muted));
+  }
+
+  .github-ref[data-state="unknown"] .github-ref__num {
+    color: var(--text-secondary);
+  }
+
+  .github-ref--compact {
+    gap: 3px;
+    padding: 0;
+    background: none;
+    vertical-align: baseline;
+    font-size: var(--type-machine);
+  }
+
+  .github-ref--compact:hover {
+    background: none;
+  }
+
+  .github-ref--compact > .github-glyph {
+    width: 12px;
+    height: 12px;
+  }
+
+  .github-ref--compact .github-ref__num {
+    font-size: inherit;
+    color: var(--gh-tone);
+  }
+
+  /* ---- The header trigger ---------------------------------------------------- */
+
+  .github-session__trigger {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 9px;
+    border: 0;
+    border-radius: var(--radius);
+    background: color-mix(in oklab, var(--gh-tone) 11%, var(--panel));
+    color: var(--gh-tone);
+    font-size: var(--type-meta);
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color var(--motion-fast) var(--ease-enter);
+  }
+
+  .github-session__trigger:hover,
+  .github-session__trigger[aria-expanded="true"] {
+    background: color-mix(in oklab, var(--gh-tone) 19%, var(--panel));
+  }
+
+  .github-session__trigger[data-state="unknown"]:not(:hover, [aria-expanded="true"]) {
+    background: transparent;
+  }
+
+  .github-session__trigger-num {
+    font-family: var(--font-machine);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+  }
+
+  .github-session__trigger-more {
+    font-size: var(--type-meta);
+    color: var(--text-muted);
+  }
+
+  /* ---- The pane --------------------------------------------------------------- */
+
+  .github-pane__body {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+    overflow: auto;
+    padding-bottom: 12px;
+  }
+
+  .github-pane__list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .github-item > .github-glyph {
+    color: var(--gh-tone);
+  }
+
+  /* An item's name over its meta line, shared with the Services pane's rows. */
+  .github-item__main {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .github-item__title {
+    overflow: hidden;
+    color: var(--ink);
+    font-weight: 500;
+    text-decoration: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  a.github-item__title:hover {
+    text-decoration: underline;
+    text-decoration-color: var(--rule-input);
+    text-underline-offset: 3px;
+  }
+
+  .github-item__meta {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    color: var(--text-muted);
+    font: 400 var(--type-meta) / 1.35 var(--font-chrome);
+  }
+
+  .github-item__meta > .mono {
+    font-size: var(--type-machine);
+  }
+
+  .github-item__session {
+    min-width: 0;
+    min-height: 0;
+    max-width: 18ch;
+    overflow: hidden;
+    margin-inline: -4px;
+    padding: 0 4px;
+    color: inherit;
+    font: inherit;
+    text-overflow: ellipsis;
+  }
+
+  .github-item__actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+  }
+
+  @media (hover: hover) {
+    .github-item__unlink {
+      opacity: 0;
+    }
+
+    .github-item:is(:hover, :focus-within) .github-item__unlink {
+      opacity: 1;
+    }
+  }
+
+  /* Linking another item: a quiet row that turns into the field. */
+  .github-pane__add-row {
+    color: var(--text-muted);
+  }
+
+  .github-pane__add-row > svg,
+  .github-pane__add .field > svg {
+    width: 15px;
+    height: 15px;
+    flex: none;
+  }
+
+  .github-pane__add {
+    margin: 0 8px;
+  }
+
+  .github-pane__error {
+    margin: 4px 20px 0;
+    color: var(--failure-readable);
+    font: 400 var(--type-meta) / 1.4 var(--font-chrome);
+    overflow-wrap: anywhere;
+  }
+
+  /* ---- What a pull request carries -------------------------------------------- */
+
+  .github-state {
+    color: var(--gh-tone);
+    font-weight: 500;
+  }
+
+  .github-item__failing {
+    margin: 0;
+    color: var(--failure-readable);
+    font: 400 var(--type-meta) / 1.4 var(--font-chrome);
+  }
+
+  .github-diff {
+    display: inline-flex;
+    gap: 6px;
+    color: var(--success-readable);
+    font-size: var(--type-machine);
+    white-space: nowrap;
+  }
+
+  .github-diff__removed {
+    color: var(--failure-readable);
+  }
+
+  .github-review {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--text-muted);
+  }
+
+  .github-review[data-review="approved"] {
+    color: var(--success-readable);
+  }
+
+  .github-review[data-review="changes_requested"] {
+    color: var(--rust-readable);
+  }
+
+  .github-review svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  .github-checks {
+    display: inline-flex;
+    flex: 1 1 36px;
+    min-width: 20px;
+    max-width: 72px;
+    gap: 2px;
+  }
+
+  .github-checks > span {
+    min-width: 0;
+    height: 4px;
+    border-radius: var(--radius-sm);
+    background: var(--rule-input);
+  }
+
+  .github-checks > [data-bucket="pass"] {
+    background: var(--success);
+  }
+
+  .github-checks > [data-bucket="fail"],
+  .github-failure-dot {
+    background: var(--failure);
+  }
+
+  .github-checks > [data-bucket="pending"] {
+    background: var(--rust);
+  }
+
+  .github-failure-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+  }
+
+  /* ---- The peek ---------------------------------------------------------------- */
+
+  .github-peek {
+    position: fixed;
+    z-index: 50;
+    display: grid;
+    width: min(320px, calc(100vw - 16px));
+    gap: 6px;
+    padding: 12px 14px;
+    border-radius: var(--radius-card);
+    background: var(--raised);
+    box-shadow: var(--shadow-float);
+    color: var(--ink);
+    font: 400 var(--type-meta) / 1.4 var(--font-chrome);
+  }
+
+  .github-peek__title {
+    font: 500 var(--type-body) / 1.35 var(--font-chrome);
+    overflow-wrap: anywhere;
+  }
+
+  .github-peek__branches {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .github-peek__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+  }
+
+  .github-peek__actions > .tooltip-trigger:last-child > .icon-btn,
+  .github-peek__actions > .icon-btn:last-child {
+    margin-inline-start: auto;
+  }
+
+  .github-peek__body {
+    display: grid;
+    gap: 8px;
+    padding: 0 20px 12px;
+  }
+
+  .github-peek__group {
+    margin: 12px 0 0;
+    color: var(--text-muted);
+    font: 500 var(--type-meta) / 1.3 var(--font-chrome);
+  }
+
+  .github-sheet .bottom-sheet__title > strong {
+    white-space: normal;
+  }
+
+  /* ---- Dragging a reference onto a session ------------------------------------- */
+
+  [data-github-over],
+  [data-github-drag] [data-github-drop] {
+    outline: 1px dashed var(--github-drag-tone, var(--text-muted));
+    outline-offset: -1px;
+  }
+
+  [data-github-drag="open"] {
+    --github-drag-tone: var(--github-open);
+  }
+
+  [data-github-drag="merged"],
+  [data-github-drag="done"] {
+    --github-drag-tone: var(--github-done);
+  }
+
+  [data-github-drag="closed"] {
+    --github-drag-tone: var(--github-closed);
+  }
+
+  [data-github-drag="draft"] {
+    --github-drag-tone: var(--github-draft);
+  }
+
+  @media (max-width: 760px) {
+    .github-pane__add-row,
+    .github-pane__add .field {
+      min-height: 44px;
+    }
+
+    /* The same round 44px target as Tools and the overflow; the glyph carries the state. */
+    .github-session__trigger {
+      position: relative;
+      order: 2;
+      display: inline-grid;
+      width: 44px;
+      height: 44px;
+      place-items: center;
+      border-radius: var(--radius-float);
+      padding: 0;
+      background: transparent;
+      transition: background-color var(--motion-fast) linear;
+    }
+
+    .github-session__trigger:hover,
+    .github-session__trigger[aria-expanded="true"],
+    .github-session__trigger:active {
+      background: var(--layer);
+    }
+
+    .github-session__trigger > .github-glyph {
+      width: 22px;
+      height: 22px;
+    }
+
+    .github-session__trigger > :is(.status-dot, .github-failure-dot) {
+      position: absolute;
+      top: 10px;
+      right: 9px;
+      box-shadow: 0 0 0 2px var(--panel);
+    }
+
+    .github-session__trigger > .github-failure-dot {
+      width: 7px;
+      height: 7px;
+    }
+  }
+}

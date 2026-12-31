@@ -1,0 +1,101 @@
+@layer components {
+  .checkbox {
+    position: relative;
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    align-items: center;
+    gap: 9px;
+    border-radius: var(--radius);
+    padding: 7px 10px;
+    color: var(--text-secondary);
+    font: 400 var(--type-body) / 1.35 var(--font-chrome);
+    cursor: pointer;
+  }
+
+  .checkbox:hover {
+    background: var(--select-ground);
+  }
+
+  .checkbox__input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .checkbox__box {
+    display: grid;
+    width: 14px;
+    height: 14px;
+    flex: none;
+    place-items: center;
+    border: 1px solid var(--non-text);
+    border-radius: var(--radius-xs);
+    background: transparent;
+  }
+
+  .checkbox[data-size="dialog"] .checkbox__box {
+    width: 15px;
+    height: 15px;
+  }
+
+  .checkbox__box svg {
+    width: 11px;
+    height: 11px;
+    fill: none;
+    stroke: var(--live-ink);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.6;
+    opacity: 0;
+  }
+
+  .checkbox__input:checked + .checkbox__box {
+    border-color: var(--live);
+    background: var(--live);
+  }
+
+  .checkbox__input:checked + .checkbox__box svg {
+    opacity: 1;
+  }
+
+  /*
+   * The real input is visually replaced, so the focus ring has to move to the box the
+   * user can actually see. Same outline the reset gives every other control.
+   */
+  .checkbox__input:focus-visible + .checkbox__box {
+    outline: 2px solid var(--live);
+    outline-offset: 2px;
+  }
+
+  .checkbox__label {
+    min-width: 0;
+  }
+
+  /* A long value gives way before the words that name it do. */
+  .checkbox__value {
+    min-width: 0;
+    flex: 0 999 auto;
+    overflow: hidden;
+    margin-left: auto;
+    color: var(--ink);
+    font: 400 var(--type-meta) / 1.35 var(--font-machine);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .checkbox__input:disabled + .checkbox__box {
+    opacity: 0.45;
+  }
+
+  .checkbox:has(.checkbox__input:disabled) {
+    color: var(--text-quiet);
+    cursor: default;
+  }
+
+  .checkbox:has(.checkbox__input:disabled):hover {
+    background: transparent;
+  }
+}

@@ -1,0 +1,487 @@
+/*
+ * The lists a composer opens: folders, checkouts, files and models. Each is a field over
+ * rows, in a menu on a desktop and in a sheet on a phone. Paths are mono, names are sans.
+ */
+
+@layer components {
+  .popover.picker-menu {
+    width: min(480px, calc(100vw - 16px));
+    max-width: none;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .popover.model-menu {
+    width: 330px;
+    max-width: calc(100vw - 16px);
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .picker {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+    outline: none;
+  }
+
+  /*
+   * A menu under the new session box has half the window less the lower half of that box,
+   * and one over a docked composer always has more.
+   */
+  .popover .picker {
+    max-height: clamp(180px, calc(50dvh - 140px), 342px);
+  }
+
+  .model-menu .picker {
+    max-height: min(420px, calc(50dvh - 80px));
+  }
+
+  .picker__field {
+    display: flex;
+    min-height: 44px;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+    border-bottom: 1px solid var(--rule-subtle);
+    padding: 0 8px 0 16px;
+  }
+
+  .picker__field > svg {
+    width: 15px;
+    height: 15px;
+    flex: none;
+    color: var(--text-muted);
+  }
+
+  .picker__field > input {
+    min-width: 0;
+    height: 44px;
+    flex: 1;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    caret-color: var(--live);
+    font: 400 var(--type-body) var(--font-chrome);
+    outline: none;
+    text-overflow: ellipsis;
+  }
+
+  .picker__field > input[data-path] {
+    font: 400 var(--type-meta) var(--font-machine);
+  }
+
+  .picker__field > input::placeholder {
+    color: var(--text-quiet);
+  }
+
+  .picker__rows {
+    min-height: 0;
+    padding: 6px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-color: var(--rule-input) transparent;
+    scrollbar-width: thin;
+  }
+
+  .picker__heading {
+    padding: 8px 10px 4px;
+    color: var(--text-muted);
+    font: 500 var(--type-meta) / 1.3 var(--font-chrome);
+  }
+
+  .picker__row {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    min-height: 34px;
+    align-items: center;
+    gap: 10px;
+    border: 0;
+    border-radius: var(--radius);
+    padding: 0 10px;
+    background: transparent;
+    color: var(--ink);
+    cursor: pointer;
+    font: 400 var(--type-body) / 1.35 var(--font-chrome);
+    text-align: left;
+  }
+
+  .picker__row > svg {
+    width: 15px;
+    height: 15px;
+    flex: none;
+    color: var(--text-muted);
+  }
+
+  .picker__row:focus {
+    outline: none;
+  }
+
+  /* Keyboard and hover share one fill, so hover never steals the selection. */
+  .picker__row[data-selected="true"] {
+    background: var(--raised-hover);
+  }
+
+  .picker__row:disabled,
+  .picker__row[data-unavailable="true"] {
+    color: var(--text-quiet);
+    cursor: default;
+  }
+
+  .picker__name {
+    min-width: 0;
+    flex: 0 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .picker__path {
+    min-width: 0;
+    flex: 1 1 0;
+    overflow: hidden;
+    color: var(--text-muted);
+    font: 400 var(--type-machine) / 1.35 var(--font-machine);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* A file is its path, so the path is what the row is called. */
+  .picker__path:first-child {
+    color: inherit;
+    font-size: var(--type-meta);
+  }
+
+  /* It can be a whole sentence, and takes only what the name leaves. */
+  .picker__note {
+    min-width: 0;
+    flex: 1 1 0;
+    overflow: hidden;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-muted);
+    font: 400 var(--type-meta) / 1.35 var(--font-chrome);
+  }
+
+  .picker__row > .picker__check {
+    margin-left: auto;
+    color: var(--ink);
+  }
+
+  .picker__branch-name {
+    min-width: 0;
+    height: 34px;
+    flex: 1 1 0;
+    border: 0;
+    background: transparent;
+    color: var(--live-readable);
+    caret-color: var(--live);
+    font: 400 var(--type-meta) var(--font-machine);
+    outline: none;
+  }
+
+  .picker__branch-name::placeholder {
+    color: var(--text-quiet);
+  }
+
+  .picker__base {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    color: var(--text-secondary);
+    font: 400 var(--type-meta) var(--font-machine);
+  }
+
+  .picker__base > select {
+    field-sizing: content;
+    appearance: none;
+    max-width: 150px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    padding: 4px 18px 4px 6px;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    text-overflow: ellipsis;
+  }
+
+  .picker__base > select:hover,
+  .picker__base > select:focus-visible {
+    background: var(--select-ground);
+    outline: none;
+  }
+
+  .picker__base > svg {
+    position: absolute;
+    right: 5px;
+    width: 10px;
+    height: 10px;
+    color: var(--text-muted);
+    pointer-events: none;
+  }
+
+  .picker__button {
+    height: 28px;
+    flex: none;
+    border: 0;
+    border-radius: var(--radius-sm);
+    padding: 0 11px;
+    background: var(--select-ground);
+    color: var(--ink);
+    cursor: pointer;
+    font: 500 var(--type-small) var(--font-chrome);
+    white-space: nowrap;
+  }
+
+  .picker__button:hover:not(:disabled),
+  .picker__button:focus-visible {
+    background: var(--layer);
+    outline: none;
+  }
+
+  .picker__button:disabled {
+    color: var(--text-quiet);
+    cursor: default;
+  }
+
+  .picker__row > .picker__button:last-child {
+    margin: 0 -7px 0 auto;
+  }
+
+  .picker__delete {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    flex: none;
+    place-items: center;
+    margin: 0 -7px 0 auto;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    padding: 0;
+    color: var(--text-muted);
+    cursor: pointer;
+    opacity: 0;
+  }
+
+  .picker__row:hover .picker__delete,
+  .picker__row[data-selected="true"] .picker__delete,
+  .picker__delete:focus-visible {
+    opacity: 1;
+  }
+
+  .picker__delete:hover,
+  .picker__delete:focus-visible {
+    background: var(--select-ground);
+    color: var(--failure-readable);
+    outline: none;
+  }
+
+  .picker__delete > svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .picker__empty {
+    padding: 14px 10px;
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.5 var(--font-chrome);
+  }
+
+  /* Files follow the caret, so their list stands on the box and never takes focus. */
+  .picker--files {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 8px);
+    left: 0;
+    z-index: 3;
+    max-height: min(288px, 40dvh);
+    border-radius: var(--radius-float);
+    background: var(--raised);
+    box-shadow: var(--shadow-float);
+    animation: picker-in var(--motion-pop) var(--ease-spring) both;
+  }
+
+  @keyframes picker-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+
+  /*
+   * The same field over rows as a dialog. It hangs from a fixed line, so the field does not
+   * move under the pointer while the list below it gets shorter.
+   */
+  .command-menu {
+    max-height: calc(var(--safe-viewport-height) * 0.7);
+    align-self: start;
+    margin-top: calc(var(--safe-viewport-height) * 0.14);
+    overflow: hidden;
+  }
+
+  .command-menu__name {
+    max-width: 60%;
+    flex: none;
+    overflow: hidden;
+    font: 400 var(--type-meta) / 1.35 var(--font-machine);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .command-menu__name > small {
+    margin-left: 7px;
+    color: var(--text-muted);
+    font-size: inherit;
+  }
+
+  .command-menu__description {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: var(--type-small);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .command-menu__aside {
+    flex: none;
+    margin-left: auto;
+    color: var(--text-muted);
+    font: 400 var(--type-meta) / 1.35 var(--font-chrome);
+  }
+
+  kbd.command-menu__aside {
+    font-family: var(--font-machine);
+  }
+
+  .command-menu__reference {
+    color: var(--text-secondary);
+    cursor: default;
+  }
+
+  .command-menu__foot {
+    flex: none;
+    border-top: 1px solid var(--rule-subtle);
+    padding: 10px 16px;
+    color: var(--text-muted);
+    font: 400 var(--type-meta) / 1.4 var(--font-chrome);
+  }
+
+  .model-menu__effort {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 1px;
+    border-top: 1px solid var(--rule-subtle);
+    padding: 7px 8px 7px 16px;
+
+    --plate: var(--select-ground);
+  }
+
+  .model-menu__effort-label {
+    margin-right: auto;
+    color: var(--text-muted);
+    font: 400 var(--type-small) var(--font-chrome);
+  }
+
+  .model-menu__stop {
+    height: 28px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    padding: 0 8px;
+    color: var(--text-muted);
+    cursor: pointer;
+    font: 400 var(--type-small) var(--font-chrome);
+  }
+
+  .model-menu__stop:hover {
+    color: var(--ink);
+  }
+
+  .model-menu__stop[aria-checked="true"] {
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  .model-menu__stop[aria-checked="true"]::before {
+    box-shadow: none;
+  }
+
+  /* Touch cannot hover a row to find its delete, so it is always there. */
+  @media (pointer: coarse) {
+    .picker__row {
+      min-height: 44px;
+    }
+
+    .picker__delete,
+    .picker__button,
+    .model-menu__stop {
+      min-width: 40px;
+      height: 40px;
+    }
+
+    .picker__delete {
+      opacity: 1;
+    }
+  }
+
+  @media (max-width: 760px) {
+    .command-menu {
+      max-height: calc(var(--safe-viewport-height) - 32px);
+      margin-top: 16px;
+    }
+
+    .picker-sheet .picker {
+      flex: 1;
+    }
+
+    .picker-sheet .picker__field {
+      margin: 0 16px 8px;
+      border: 0;
+      border-radius: var(--radius-float);
+      background: var(--field);
+    }
+
+    .picker-sheet .picker__row {
+      font-size: var(--type-head);
+    }
+
+    .picker-sheet .picker__rows {
+      flex: 1;
+      padding: 0 8px;
+    }
+
+    /* A new worktree's branch needs the width, so it takes a line of its own. */
+    .picker-sheet .picker__row:has(.picker__branch-name) {
+      flex-wrap: wrap;
+      row-gap: 0;
+      padding-block: 6px;
+    }
+
+    .picker-sheet .picker__row:has(.picker__branch-name) > .picker__name {
+      flex: 1 0 auto;
+    }
+
+    .picker-sheet .picker__branch-name {
+      order: 1;
+      flex: 1 1 50%;
+      margin-left: 25px;
+    }
+
+    .picker-sheet .picker__base {
+      order: 1;
+    }
+
+    .picker-sheet .picker__row {
+      min-height: 52px;
+      padding: 0 12px;
+    }
+  }
+}

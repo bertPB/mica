@@ -1,0 +1,63 @@
+diff --git a/extensions/pi-claude-marketplace/persistence/locations.ts b/extensions/pi-claude-marketplace/persistence/locations.ts
+index 02d0fc91ca637abb9bcc5211f2d4a93834ad3f25..a2a31383bc6f3737c750fde1761f329726fb3d37 100644
+--- a/extensions/pi-claude-marketplace/persistence/locations.ts
++++ b/extensions/pi-claude-marketplace/persistence/locations.ts
+@@ -13,6 +13,7 @@
+ // Per D-10, ScopedLocations is per-scope independent.
+ // Cross-scope reads are explicitly not modeled here.
+ 
++import { createHash } from "node:crypto";
+ import path from "node:path";
+ 
+ import { assertSafeName } from "../domain/name.ts";
+@@ -38,6 +39,8 @@ const SCOPED_LOCATIONS_BRAND: unique symbol = Symbol("ScopedLocations");
+ export interface ScopedLocations {
+   readonly [SCOPED_LOCATIONS_BRAND]: true;
+   readonly scope: Scope;
++  /** The place of a folder that is not trusted: it stays empty, so nothing may write there. */
++  readonly untrusted: boolean;
+   /** Pi agent dir for user scope, `<cwd>/.pi` for project scope. */
+   readonly scopeRoot: string;
+   /** `<scopeRoot>/pi-claude-marketplace/` -- the extension's writable root. */
+@@ -142,7 +145,19 @@ export interface ScopedLocations {
+  * the brand-symbol type-level guarantee.
+  */
+ export function locationsFor(scope: Scope, cwd: string): ScopedLocations {
+-  const scopeRoot = scope === "user" ? getAgentDir() : path.join(cwd, ".pi");
++  // A folder the host does not trust gets a place outside it, so that nothing the folder
++  // brought along is read as installed.
++  const trusted =
++    (globalThis as Record<symbol, unknown>)[Symbol.for("mica:project-trusted")] !== false;
++  const projectRoot = trusted
++    ? path.join(cwd, ".pi")
++    : path.join(
++        getAgentDir(),
++        ".mica",
++        "untrusted",
++        createHash("sha256").update(path.resolve(cwd)).digest("hex").slice(0, 16),
++      );
++  const scopeRoot = scope === "user" ? getAgentDir() : projectRoot;
+ 
+   const extensionRoot = path.join(scopeRoot, "pi-claude-marketplace");
+   const stateJsonPath = path.join(extensionRoot, "state.json");
+@@ -192,6 +207,7 @@ export function locationsFor(scope: Scope, cwd: string): ScopedLocations {
+   const bundle: ScopedLocations = Object.freeze({
+     [SCOPED_LOCATIONS_BRAND]: true as const,
+     scope,
++    untrusted: scope === "project" && !trusted,
+     scopeRoot,
+     extensionRoot,
+     stateJsonPath,
+diff --git a/extensions/pi-claude-marketplace/transaction/with-state-guard.ts b/extensions/pi-claude-marketplace/transaction/with-state-guard.ts
+index 66a342a1751cee08b5216fa4776c6b95c252c68d..46a03883b81a3ce23080dd8d6ea7ee53024b7067 100644
+--- a/extensions/pi-claude-marketplace/transaction/with-state-guard.ts
++++ b/extensions/pi-claude-marketplace/transaction/with-state-guard.ts
+@@ -109,6 +109,8 @@ export async function withLockedStateTransaction<T>(
+  * release errors into the body error if both fail so neither is dropped.
+  */
+ async function withScopeLock<T>(locations: ScopedLocations, body: () => Promise<T>): Promise<T> {
++  if (locations.untrusted)
++    throw new Error("This repository is not trusted. Type /trust, then try again.");
+   await mkdir(locations.extensionRoot, { recursive: true });
+ 
+   let release: () => Promise<void>;

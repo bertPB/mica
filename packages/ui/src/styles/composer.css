@@ -1,0 +1,619 @@
+/*
+ * The reply box, docked under a conversation and in the middle of the new session page.
+ * On the page a tray of where the session runs is tucked under it.
+ */
+
+@layer components {
+  /* The one owner of the box's outer size, on both screens. Its wrappers only place it. */
+  .session-composer {
+    position: relative;
+    z-index: 1;
+    box-sizing: border-box;
+    display: flex;
+    width: 100%;
+    max-width: var(--reading-width);
+    margin-inline: auto;
+    flex-direction: column;
+    /* Upload width follows bytes. Keep its timing linear. */
+    --motion-upload: 200ms;
+  }
+
+  .session-composer__card {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    border-radius: var(--radius-card);
+    background: var(--raised);
+    box-shadow: var(--shadow-panel);
+    padding: 15px 15px 13px 19px;
+    transition: background-color var(--motion-fast) linear;
+  }
+
+  /* The conversation goes on behind it, on a card of almost the same colour. */
+  [data-box="dock"] .session-composer__card {
+    box-shadow: var(--shadow-chip), var(--shadow-panel);
+  }
+
+  .session-composer__card[data-plan="true"] {
+    background: color-mix(in oklab, var(--live) 7%, var(--raised));
+  }
+
+  .session-composer__card[data-drag="true"] {
+    box-shadow:
+      inset 0 0 0 2px var(--live),
+      var(--shadow-panel);
+  }
+
+  .session-composer__input {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    resize: none;
+    /*
+     * It scrolls inside itself past this many rows. The cap lives here because the line
+     * height is declared here too, and reading it back in script would force a style
+     * recalculation on every keystroke.
+     */
+    max-height: 3lh;
+    overflow-y: auto;
+    border: 0;
+    background: transparent;
+    outline: none;
+    color: var(--ink);
+    caret-color: var(--live);
+    /*
+     * Lines of whole pixels, here and in the variants below. The field is made as tall as
+     * its `scrollHeight`, which is rounded, so a fraction left over draws a scrollbar
+     * beside text that fits.
+     */
+    font: 400 var(--type-reading) / round(1.6em, 1px) var(--font-prose);
+  }
+
+  .session-composer__input::placeholder {
+    color: var(--text-muted);
+    font: inherit;
+  }
+
+  [data-box="page"] .session-composer__input {
+    min-height: 84px;
+    max-height: 8lh;
+    font-size: var(--type-section);
+    line-height: round(1.5em, 1px);
+  }
+
+  .session-composer__foot {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 2px;
+    margin: 9px 0 0 -8px;
+  }
+
+  [data-box="page"] .session-composer__foot {
+    margin-top: 0;
+  }
+
+  .session-composer__tool {
+    display: grid;
+    width: 32px;
+    height: 32px;
+    flex: none;
+    place-items: center;
+    border: 0;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition:
+      background-color var(--motion-fast) linear,
+      color var(--motion-fast) linear;
+  }
+
+  .session-composer__tool > svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  .session-composer__tool:hover:not(:disabled),
+  .session-composer__tool[aria-expanded="true"] {
+    background: var(--select-ground);
+    color: var(--ink);
+  }
+
+  .session-composer__tool[aria-pressed="true"] {
+    color: var(--live-readable);
+  }
+
+  .session-composer__tool:disabled {
+    cursor: default;
+  }
+
+  .session-composer__tool:disabled:not([aria-pressed="true"]) {
+    color: var(--non-text);
+  }
+
+  .session-composer__tool:focus-visible,
+  .session-composer__model:focus-visible,
+  .session-composer__action:focus-visible,
+  .tray-chip:focus-visible {
+    outline: 2px solid var(--live);
+    outline-offset: 2px;
+  }
+
+  /* A long name gives way before anything beside it does. */
+  .session-composer__model {
+    display: flex;
+    height: 32px;
+    min-width: 0;
+    align-items: center;
+    gap: 7px;
+    margin: 0 6px 0 auto;
+    border: 0;
+    border-radius: var(--radius);
+    padding: 0 9px;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    font: 400 var(--type-body) / 1.3 var(--font-chrome);
+    white-space: nowrap;
+    transition:
+      background-color var(--motion-fast) linear,
+      color var(--motion-fast) linear;
+  }
+
+  .session-composer__model > span {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-secondary);
+    text-overflow: ellipsis;
+  }
+
+  .session-composer__model > em {
+    flex: none;
+    font-style: normal;
+  }
+
+  .session-composer__model:hover:not(:disabled) {
+    background: var(--select-ground);
+    color: var(--ink);
+  }
+
+  .session-composer__model:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+
+  .session-composer__action {
+    display: inline-flex;
+    width: 36px;
+    height: 36px;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    border: 0;
+    border-radius: var(--radius);
+    background: var(--live);
+    color: var(--live-ink);
+    cursor: pointer;
+    font: 500 var(--type-body) / 1 var(--font-chrome);
+    transition:
+      background-color var(--motion-fast) linear,
+      color var(--motion-fast) linear;
+  }
+
+  .tooltip-trigger + .tooltip-trigger > .session-composer__action {
+    margin-left: 6px;
+  }
+
+  .session-composer__action > svg {
+    width: 18px;
+    height: 18px;
+    flex: none;
+  }
+
+  .session-composer__action:hover:not(:disabled) {
+    background: var(--live-hover);
+  }
+
+  .session-composer__action[data-tone="quiet"],
+  .session-composer__action:disabled {
+    background: var(--select-ground);
+    color: var(--text-muted);
+  }
+
+  .session-composer__action[data-tone="quiet"]:hover:not(:disabled) {
+    background: var(--layer);
+    color: var(--ink);
+  }
+
+  .session-composer__action:disabled {
+    cursor: default;
+  }
+
+  /* What waits on the server that this browser did not put there. */
+  .session-composer__queued {
+    align-self: flex-end;
+    padding: 0 6px 8px;
+    color: var(--text-muted);
+    font: 400 var(--type-meta) / 1.35 var(--font-chrome);
+  }
+
+  /* ---- what goes along with the message ---------------------------------- */
+
+  .session-composer__skill {
+    display: flex;
+    max-width: 100%;
+    min-width: 0;
+    align-self: flex-start;
+    align-items: center;
+    gap: 7px;
+    margin: -2px 0 10px -5px;
+    border-radius: var(--radius);
+    background: color-mix(in oklab, var(--live) 17%, var(--raised));
+    padding: 0 4px 0 10px;
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.3 var(--font-chrome);
+  }
+
+  .session-composer__skill > b {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ink);
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .session-composer__strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0 0 12px -5px;
+    list-style: none;
+  }
+
+  .session-composer__chip {
+    position: relative;
+    display: inline-flex;
+    min-width: 0;
+    max-width: 240px;
+    height: 32px;
+    align-items: center;
+    gap: 8px;
+    overflow: hidden;
+    border-radius: var(--radius);
+    background: var(--select-ground);
+    padding: 0 4px 0 10px;
+    color: var(--text-secondary);
+    font: 400 var(--type-small) / 1.3 var(--font-chrome);
+    animation: session-composer-chip-in var(--motion-pop) var(--ease-spring) both;
+    transform-origin: left center;
+  }
+
+  @keyframes session-composer-chip-in {
+    from {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+  }
+
+  .session-composer__chip[data-thumb="true"] {
+    padding-left: 5px;
+  }
+
+  .session-composer__chip > .zoomable-image {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .session-composer__chip-thumb {
+    width: 22px;
+    height: 22px;
+    flex: none;
+    border-radius: var(--radius-xs);
+    object-fit: cover;
+  }
+
+  .session-composer__chip-icon {
+    display: inline-flex;
+    flex: none;
+    color: var(--text-muted);
+  }
+
+  .session-composer__chip-icon > svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .session-composer__chip-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .session-composer__chip-remove {
+    display: grid;
+    width: 24px;
+    height: 32px;
+    flex: none;
+    place-items: center;
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+
+  .session-composer__chip-remove:hover {
+    color: var(--ink);
+  }
+
+  .session-composer__chip-remove > svg {
+    width: 11px;
+    height: 11px;
+  }
+
+  .session-composer__chip[data-state="reading"] .session-composer__chip-name {
+    color: var(--text-muted);
+  }
+
+  .session-composer__chip-progress {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: 2px;
+    transform-origin: left;
+    background: var(--live);
+    transition: transform var(--motion-upload) linear;
+  }
+
+  .session-composer__chip-reason {
+    flex: none;
+  }
+
+  .session-composer__chip[data-state="rejected"] {
+    background: color-mix(in oklab, var(--failure) 14%, transparent);
+  }
+
+  .session-composer__chip[data-state="rejected"],
+  .session-composer__chip[data-state="rejected"] .session-composer__chip-icon {
+    color: var(--failure-readable);
+  }
+
+  .session-composer__chip--incoming {
+    background: color-mix(in oklab, var(--live) 17%, transparent);
+    padding: 0 12px;
+    color: var(--live-readable);
+    animation: none;
+  }
+
+  /* ---- where a new session runs ------------------------------------------ */
+
+  .session-composer__tray {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    min-width: 0;
+    gap: 4px;
+    margin: -12px 14px 0;
+    border-radius: 0 0 var(--radius-card) var(--radius-card);
+    background: var(--surface-low);
+    box-shadow: var(--shadow-panel);
+    padding: 19px 7px 7px;
+  }
+
+  .tray-chip {
+    display: flex;
+    height: 32px;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+    border: 0;
+    border-radius: var(--radius);
+    background: var(--surface);
+    padding: 0 11px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font: 400 var(--type-body) / 1.3 var(--font-chrome);
+    white-space: nowrap;
+    transition:
+      background-color var(--motion-fast) linear,
+      color var(--motion-fast) linear;
+  }
+
+  .tray-chip > svg {
+    width: 15px;
+    height: 15px;
+    flex: none;
+    color: var(--text-muted);
+  }
+
+  .tray-chip > span:last-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .tray-chip:hover,
+  .tray-chip[data-open="true"] {
+    background: var(--raised);
+    color: var(--ink);
+  }
+
+  /* A row of choices, of which one is taken. */
+  .tray-chip[aria-pressed="false"] {
+    background: transparent;
+  }
+
+  .tray-chip[aria-pressed="false"]:hover {
+    background: var(--select-ground);
+  }
+
+  .tray-chip[aria-pressed="true"] {
+    background: var(--surface);
+    box-shadow: var(--shadow-chip);
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  @media (pointer: coarse) and (min-width: 761px) {
+    .session-composer__tool,
+    .session-composer__action {
+      width: 40px;
+      height: 40px;
+    }
+
+    .session-composer__model,
+    .tray-chip {
+      height: 40px;
+    }
+  }
+
+  @media (max-width: 760px) {
+    /*
+     * The safe area stops at the gesture bar, not at the screen's rounded corners, and
+     * no browser reports their radius. The box sits lowest because its 24px corners nest
+     * into a screen corner: 6px over a 16px gesture inset clears one of up to about 75px,
+     * and a common one is 56px. Without an inset nothing sits at the corners.
+     */
+    .session-composer {
+      max-width: none;
+      padding: 6px 10px max(10px, calc(env(safe-area-inset-bottom) + 6px));
+    }
+
+    .session-composer__tool {
+      width: 44px;
+      height: 44px;
+      border-radius: var(--radius-card);
+    }
+
+    .session-composer__tool > svg {
+      width: 22px;
+      height: 22px;
+    }
+
+    .session-composer__tool:active {
+      background: var(--select-ground);
+    }
+
+    .session-composer__action {
+      width: 44px;
+      height: 44px;
+      border-radius: var(--radius-card);
+    }
+
+    .session-composer__action > svg {
+      width: 20px;
+      height: 20px;
+    }
+
+    /*
+     * One line: the plus, the field and the send, with what goes along above them. The
+     * foot gives up its own box so its buttons can stand on either side of the field.
+     */
+    [data-box="dock"] .session-composer__card {
+      flex-flow: row wrap;
+      align-items: flex-end;
+      border-radius: var(--radius-sheet);
+      padding: 6px;
+    }
+
+    [data-box="dock"] .session-composer__foot {
+      display: contents;
+    }
+
+    [data-box="dock"] .session-composer__tool {
+      order: -1;
+    }
+
+    [data-box="dock"] .session-composer__input {
+      width: 0;
+      min-height: 44px;
+      max-height: calc(3lh + 22px);
+      flex: 1 1 0;
+      padding: 11px 4px;
+      font: 400 var(--type-head) / round(1.4em, 1px) var(--font-chrome);
+    }
+
+    [data-box="dock"] .session-composer__action {
+      order: 1;
+    }
+
+    [data-box="dock"] .session-composer__strip,
+    [data-box="dock"] .session-composer__skill {
+      order: -2;
+      min-width: 0;
+      flex: 1 1 100%;
+      margin: 4px 4px 6px;
+    }
+
+    .session-composer__skill .session-composer__chip-remove {
+      margin-left: auto;
+    }
+
+    /* The page keeps the space under it, because the usage strip can come between. */
+    .session-composer[data-box="page"] {
+      padding-bottom: 0;
+    }
+
+    [data-box="page"] .session-composer__card {
+      border-radius: var(--radius-sheet);
+      padding: 15px 8px 8px 17px;
+    }
+
+    [data-box="page"] .session-composer__input {
+      min-height: 52px;
+    }
+
+    [data-box="page"] .session-composer__foot {
+      margin-left: -12px;
+    }
+
+    .session-composer__model {
+      height: 40px;
+    }
+
+    .session-composer__tray {
+      overflow-x: auto;
+      margin-inline: 12px;
+      border-radius: 0 0 var(--radius-panel) var(--radius-panel);
+      padding: 18px 6px 6px;
+      scrollbar-width: none;
+    }
+
+    .tray-chip {
+      height: 40px;
+      flex: none;
+      border-radius: var(--radius-float);
+      font-size: var(--type-reading);
+    }
+
+    /* A turn in flight and a message written for it: when it goes in. */
+    .session-composer__steer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      padding-bottom: 8px;
+    }
+
+    .session-composer__steer .session-composer__action {
+      width: auto;
+      height: 40px;
+      margin: 0;
+      border-radius: var(--radius-float);
+      box-shadow: var(--shadow-panel);
+      padding: 0 16px 0 13px;
+    }
+
+    .session-composer__steer .session-composer__action[data-tone="quiet"] {
+      background: var(--raised);
+      color: var(--ink);
+    }
+  }
+}

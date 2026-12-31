@@ -1,0 +1,333 @@
+/*
+ * The controls every surface shares.
+ *
+ * Three weights of button. Primary (`commit`) is the one accent action in a view.
+ * Secondary (`outline`, the default) is a quiet tint of what it lies on. Ghost (`dismiss`)
+ * has no ground until the pointer arrives. A destructive action is red text and only
+ * tints on hover, because the confirm step, not a red block, is what stops a slip.
+ * Variants are data attributes rather than extra class names, so a caller states what
+ * a button is, not how it looks.
+ */
+
+@layer components {
+  .btn {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 32px;
+    border: 0;
+    border-radius: var(--radius);
+    padding: 0 12px;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: var(--font-chrome);
+    font-size: var(--type-small);
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    transition:
+      background-color var(--motion-fast) var(--ease-enter),
+      color var(--motion-fast) var(--ease-enter),
+      transform 80ms var(--ease-enter);
+  }
+
+  .btn:hover:not(:disabled) {
+    background: var(--select-ground);
+    color: var(--ink);
+  }
+
+  .btn:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  .btn[data-variant="commit"] {
+    background: var(--live);
+    color: var(--live-ink);
+  }
+
+  .btn[data-variant="commit"]:hover:not(:disabled) {
+    background: var(--live-hover);
+    color: var(--live-ink);
+  }
+
+  .btn[data-variant="destroy"] {
+    color: var(--failure-readable);
+  }
+
+  .btn[data-variant="destroy"]:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--failure) 9%, transparent);
+    color: var(--failure-readable);
+  }
+
+  .btn[data-variant="dismiss"] {
+    color: var(--text-secondary);
+  }
+
+  .btn[data-variant="outline"] {
+    background: var(--select-ground);
+    color: var(--ink);
+  }
+
+  .btn[data-variant="outline"]:hover:not(:disabled) {
+    background: var(--layer);
+  }
+
+  .btn:is(:disabled, [disabled]) {
+    background: transparent;
+    color: var(--text-quiet);
+    opacity: 1;
+  }
+
+  .btn:is([data-variant="commit"], [data-variant="outline"]):is(:disabled, [disabled]) {
+    background: var(--select-ground);
+  }
+
+  .btn[data-size="xs"] {
+    height: 24px;
+    padding: 0 8px;
+    font-size: var(--type-meta);
+  }
+
+  .btn[data-size="sm"] {
+    height: 28px;
+    padding: 0 10px;
+    font-size: var(--type-small);
+  }
+
+  .btn[data-size="icon"] {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+  }
+
+  .btn > svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  /*
+   * A quiet square control that holds a glyph: a header toggle, a pane close, a row
+   * action. It has no edge until the pointer arrives.
+   */
+  .icon-btn {
+    display: grid;
+    width: 30px;
+    height: 30px;
+    flex: none;
+    place-items: center;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--text-muted);
+    transition:
+      background-color var(--motion-fast) var(--ease-enter),
+      color var(--motion-fast) var(--ease-enter),
+      transform 80ms var(--ease-enter);
+  }
+
+  .icon-btn:hover:not(:disabled),
+  .icon-btn[aria-expanded="true"] {
+    background: var(--select-ground);
+    color: var(--ink);
+  }
+
+  .icon-btn:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  .icon-btn:disabled {
+    background: transparent;
+    color: var(--non-text);
+  }
+
+  .icon-btn > svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .icon-btn--row {
+    width: 22px;
+    height: 22px;
+    border-radius: var(--radius-sm);
+  }
+
+  .icon-btn--row > svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  .icon-btn--row:hover:not(:disabled) {
+    border-color: transparent;
+    background: transparent;
+    color: var(--ink);
+  }
+
+  /* A word used as a control: `unfold all`, `load older`, `forget`. */
+  .text-btn {
+    border: 0;
+    border-radius: var(--radius-sm);
+    padding: 4px 6px;
+    background: transparent;
+    color: var(--text-muted);
+    font-family: var(--font-chrome);
+    font-size: var(--type-body);
+    white-space: nowrap;
+    transition:
+      background-color var(--motion-fast) var(--ease-enter),
+      color var(--motion-fast) var(--ease-enter);
+  }
+
+  .text-btn:hover:not(:disabled) {
+    background: var(--select-ground);
+    color: var(--ink);
+  }
+
+  .text-btn:disabled {
+    color: var(--non-text);
+  }
+
+  /*
+   * A text field: a well with no edge until it has the focus. Wrap the input in `.field`
+   * with an optional leading glyph. On a card the card has pointed `--well` at its own.
+   */
+  .field {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    border-radius: var(--radius);
+    padding: 0 12px;
+    background: var(--well);
+    color: var(--text-muted);
+    font-size: var(--type-body);
+    transition: box-shadow var(--motion-fast) var(--ease-enter);
+  }
+
+  .field:focus-within {
+    box-shadow:
+      inset 0 0 0 1px var(--text-muted),
+      0 0 0 3px color-mix(in oklab, var(--live) 14%, transparent);
+  }
+
+  .field > svg {
+    width: 15px;
+    height: 15px;
+    flex: none;
+  }
+
+  .field > :is(input, textarea, select) {
+    min-width: 0;
+    flex: 1;
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    background: none;
+    color: var(--ink);
+    outline: 0;
+  }
+
+  .field--area {
+    height: auto;
+    align-items: flex-start;
+    padding: 9px 12px;
+  }
+
+  .field--area > textarea {
+    resize: vertical;
+    line-height: 1.5;
+  }
+
+  /* How much of something is gone. It takes the accent once that is worth a look. */
+  .meter {
+    display: block;
+    height: 5px;
+    overflow: hidden;
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--text-muted) 26%, transparent);
+  }
+
+  .meter > span {
+    display: block;
+    height: 100%;
+    background: var(--text-muted);
+  }
+
+  .meter[data-high="true"] > span {
+    background: var(--live);
+  }
+
+  /* An on/off control. Replaces the On/Off segmented pair. */
+  .switch {
+    position: relative;
+    width: 38px;
+    height: 22px;
+    flex: none;
+    border: 0;
+    border-radius: 999px;
+    padding: 0;
+    background: var(--text-muted);
+    transition: background-color var(--motion-fast) linear;
+  }
+
+  .switch::after {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--surface);
+    content: "";
+    transition: transform var(--motion-pop) var(--ease-spring);
+  }
+
+  .switch[aria-checked="true"] {
+    background: var(--live);
+  }
+
+  .switch[aria-checked="true"]::after {
+    background: var(--live-ink);
+    transform: translateX(16px);
+  }
+
+  .switch:disabled {
+    opacity: 0.5;
+  }
+
+  /*
+   * A finger needs more room than a pointer. On a touch screen every control is at least
+   * 40px each way, the size of a native icon button; the glyphs stay put. These are
+   * minimums with no specificity, so a surface that sizes its own button cannot take it
+   * below a finger, and a surface that needs more says so in its own stylesheet.
+   */
+  @media (pointer: coarse) {
+    :where(
+        button,
+        [role="button"],
+        [role="tab"],
+        [role="option"],
+        [role="menuitem"],
+        summary,
+        select
+      ) {
+      min-width: 40px;
+      min-height: 40px;
+    }
+  }
+}
+
+/*
+ * iOS zooms the page into a focused field smaller than 16px, and leaves it zoomed. This
+ * stands outside the layers so that no surface can size its own field below that. The
+ * composer is the one field that is larger, on the new session page.
+ */
+@media (max-width: 760px) {
+  input,
+  textarea:not(.session-composer__input),
+  select {
+    font-size: var(--type-head);
+  }
+}

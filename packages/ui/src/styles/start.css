@@ -1,0 +1,117 @@
+/*
+ * The new session page: crystals, and the box that stands in the middle of them. The tray
+ * and the usage strip are sheets tucked under the box, each a little narrower and darker
+ * than the one above it.
+ */
+
+@layer components {
+  .session-start-view {
+    position: relative;
+    box-sizing: border-box;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: safe center;
+    overflow: hidden auto;
+    background: var(--panel);
+    padding: 40px var(--reading-gutter);
+  }
+
+  .session-start-view__content {
+    position: relative;
+    isolation: isolate;
+    width: 100%;
+    max-width: var(--reading-width);
+    animation: session-start-enter var(--motion-slide) var(--ease-spring) both;
+  }
+
+  @keyframes session-start-enter {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+
+  /* Why a start did not happen. */
+  .session-start-view__error {
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 auto 12px;
+    border-radius: var(--radius);
+    background: var(--raised);
+    box-shadow: var(--shadow-panel);
+    padding: 10px 16px;
+    color: var(--failure-readable);
+    font: 400 var(--type-body) / 1.45 var(--font-chrome);
+  }
+
+  /* It arrives after the page does, and must not move the box someone is typing in. */
+  .session-start-view__usage {
+    position: absolute;
+    z-index: -1;
+    top: 100%;
+    right: 0;
+    left: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 26px;
+    margin: -12px 28px 0;
+    border-radius: 0 0 var(--radius-card) var(--radius-card);
+    background: var(--panel);
+    box-shadow: var(--shadow-panel);
+    padding: 22px 18px 11px;
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.5 var(--font-chrome);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .session-start-view__usage-row {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 10px;
+    white-space: nowrap;
+  }
+
+  .session-start-view__usage-row > b {
+    color: var(--text-secondary);
+    font-weight: 500;
+  }
+
+  .session-start-view__usage-row > em {
+    font-style: normal;
+  }
+
+  .session-start-view__usage-row > .meter {
+    width: 120px;
+    flex: 0 1 auto;
+  }
+
+  .session-start-view__usage-row[data-high="true"] > em {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  @media (max-width: 760px) {
+    .session-start-view {
+      justify-content: safe flex-end;
+      padding: 0 0 max(10px, calc(env(safe-area-inset-bottom) + 6px));
+    }
+
+    .session-start-view__usage {
+      position: relative;
+      top: auto;
+      margin-inline: 24px;
+      padding-inline: 14px;
+    }
+
+    .session-start-view__error {
+      margin-inline: 10px;
+    }
+  }
+}

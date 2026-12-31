@@ -1,0 +1,450 @@
+/* Projects: thread rows, the project pane and the new project page. */
+@layer components {
+  /*
+   * A thread: a pane row in the project pane, and in the card the coordinator leaves
+   * behind. The open button fills the row so the pull request and the slot keep their own
+   * targets.
+   */
+  .thread-row {
+    padding-block: 0;
+  }
+
+  .thread-row__open {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    align-items: center;
+    align-self: stretch;
+    gap: 10px;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+  }
+
+  .thread-row__open:not(:disabled) {
+    cursor: pointer;
+  }
+
+  .thread-row__mark {
+    display: grid;
+    width: 18px;
+    flex: none;
+    place-items: center;
+  }
+
+  .thread-row__dot--queued {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--non-text);
+  }
+
+  .thread-row__main {
+    display: grid;
+    min-width: 0;
+    flex: 1;
+    gap: 2px;
+  }
+
+  .thread-row__title,
+  .thread-row__detail,
+  .thread-row__waits,
+  .thread-row__place {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .thread-row__title {
+    font-weight: 500;
+  }
+
+  .thread-row__detail,
+  .thread-row__waits {
+    color: var(--rust-readable);
+    font: 400 var(--type-meta) / 1.35 var(--font-chrome);
+  }
+
+  .thread-row__waits {
+    color: var(--text-muted);
+  }
+
+  .thread-row__place {
+    color: var(--text-muted);
+    font: 400 var(--type-machine) / 1.35 var(--font-machine);
+  }
+
+  .thread-row__place > svg {
+    display: inline;
+    margin-right: 5px;
+    vertical-align: -2px;
+  }
+
+  /* One slot, as in the sidebar: the action takes the age's place without moving the row. */
+  .thread-row__tail {
+    display: grid;
+    min-width: 22px;
+    flex: none;
+    align-items: center;
+    justify-items: end;
+  }
+
+  .thread-row__age,
+  .thread-row__asks,
+  .project-row-action {
+    grid-area: 1 / 1;
+  }
+
+  .thread-row__age,
+  .thread-row__asks {
+    color: var(--text-muted);
+    font: 400 var(--type-meta) / 1.2 var(--font-chrome);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .thread-row__asks {
+    color: var(--rust-readable);
+  }
+
+  @media (hover: hover) {
+    .project-row-action {
+      z-index: 1;
+      opacity: 0;
+    }
+
+    :is(.thread-row, .project-file):is(:hover, :focus-within) .project-row-action {
+      opacity: 1;
+    }
+
+    :is(.thread-row, .project-file):is(:hover, :focus-within)
+      .thread-row__tail:has(.project-row-action)
+      > .thread-row__age {
+      opacity: 0;
+    }
+  }
+
+  @media (hover: none) {
+    .thread-row__tail {
+      display: flex;
+      gap: 2px;
+    }
+  }
+
+  /* The threads a coordinator turn started, cut into the turn it ends. */
+  .thread-card {
+    padding: 4px 0;
+    border-radius: var(--radius);
+    background: var(--well);
+  }
+
+  .thread-card > .thread-row {
+    width: calc(100% - 8px);
+    margin-inline: 4px;
+  }
+
+  /* ---- The pane --------------------------------------------------------------- */
+
+  .project-panel__tabs {
+    width: auto;
+    flex: none;
+    margin: 0 12px 8px;
+  }
+
+  .project-panel__tabs > .segmented-control__cell {
+    flex: 1;
+    padding-inline: 4px;
+  }
+
+  .project-panel__scroll {
+    min-height: 0;
+    flex: 1;
+    overflow-y: auto;
+    padding-bottom: 20px;
+  }
+
+  .project-panel__toolbar {
+    padding: 4px 20px 8px;
+  }
+
+  .project-panel__conflict {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 20px 8px;
+    font: 400 var(--type-small) / 1.4 var(--font-chrome);
+  }
+
+  .project-panel__conflict > span {
+    min-width: 0;
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+
+  .project-panel__error {
+    padding: 4px 20px 8px;
+  }
+
+  /* An open file, in place of the list. */
+  .project-panel > .file-panel__file-header {
+    flex: none;
+  }
+
+  .project-panel > .file-panel__file-header > .tooltip-trigger > .icon-btn {
+    margin-inline: -8px 6px;
+  }
+
+  .project-file__open {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    align-items: center;
+    align-self: stretch;
+    gap: 10px;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    text-align: start;
+  }
+
+  .project-file__open > svg,
+  .project-form__item > svg {
+    width: 15px;
+    height: 15px;
+    flex: none;
+    color: var(--text-muted);
+  }
+
+  .project-file__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* ---- The form: the pane's Settings and the new project page ------------------ */
+
+  .project-form {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 20px;
+    margin: 0;
+    border: 0;
+    padding: 0;
+  }
+
+  .project-panel__scroll.project-form {
+    padding: 8px 20px 24px;
+  }
+
+  .project-form__field {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .project-form__label {
+    color: var(--text-muted);
+    font: 500 var(--type-meta) / 1.3 var(--font-chrome);
+  }
+
+  .project-form__field textarea {
+    resize: vertical;
+    line-height: 1.5;
+  }
+
+  /* Folders, files and PCs: rows in one well. The last of the first two adds another. */
+  .project-form__list {
+    display: grid;
+    padding: 3px;
+    border-radius: var(--radius);
+    background: var(--well);
+  }
+
+  .project-form__item {
+    display: flex;
+    min-width: 0;
+    min-height: 34px;
+    align-items: center;
+    gap: 10px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    padding: 0 6px 0 9px;
+    background: transparent;
+    color: var(--ink);
+    font: 400 var(--type-body) / 1.3 var(--font-chrome);
+    text-align: start;
+  }
+
+  .project-form__item-name {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .project-form__item-note {
+    flex: none;
+    color: var(--text-muted);
+    font-size: var(--type-meta);
+  }
+
+  .project-form__state {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .project-form__add {
+    color: var(--text-muted);
+    transition:
+      background-color var(--motion-fast) linear,
+      color var(--motion-fast) linear;
+  }
+
+  .project-form__add:hover:not(:disabled),
+  .project-form__add[aria-expanded="true"] {
+    background: var(--select-ground);
+    color: var(--ink);
+  }
+
+  .popover.project-form__folders {
+    width: 280px;
+    max-height: 320px;
+    overflow-y: auto;
+  }
+
+  .project-form__folders > .field {
+    margin-bottom: 4px;
+  }
+
+  .project-form__folders .popover__item > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .project-form__path {
+    font: 400 var(--type-machine) / 1.35 var(--font-machine);
+  }
+
+  .project-form__model {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .project-form__model > :first-child {
+    flex: 1;
+  }
+
+  .project-form__error {
+    margin: 0;
+    overflow-wrap: anywhere;
+    color: var(--failure-readable);
+    font: 400 var(--type-small) / 1.4 var(--font-chrome);
+  }
+
+  .new-project {
+    min-height: 0;
+    flex: 1;
+    overflow-y: auto;
+  }
+
+  .new-project__content {
+    display: flex;
+    width: 100%;
+    max-width: 600px;
+    box-sizing: border-box;
+    flex-direction: column;
+    gap: 20px;
+    margin: 0 auto;
+    padding: 40px 24px;
+  }
+
+  /* ---- Header ------------------------------------------------------------------ */
+
+  .chat-shell__crumb {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    font: inherit;
+    font-weight: 500;
+  }
+
+  .chat-shell__crumb:hover {
+    color: var(--ink);
+  }
+
+  .chat-shell__crumb-rule {
+    margin: 0 6px;
+    color: var(--text-ghost);
+  }
+
+  @media (max-width: 760px) {
+    .thread-row__title,
+    .project-form__item {
+      font-size: var(--type-title);
+    }
+
+    .thread-row__detail,
+    .thread-row__waits,
+    .thread-row__place,
+    .thread-row__age,
+    .thread-row__asks,
+    .project-form__path {
+      font-size: var(--type-small);
+    }
+
+    .project-form__folders .field {
+      margin: 0 16px 8px;
+    }
+
+    .project-form__item {
+      min-height: 44px;
+    }
+
+    .project-panel__tabs {
+      margin: 4px 16px 8px;
+    }
+
+    .project-panel__tabs > .segmented-control__cell {
+      height: 38px;
+    }
+
+    .project-panel__toolbar,
+    .project-panel__conflict,
+    .project-panel__error {
+      padding-inline: 16px;
+    }
+
+    .project-panel__scroll.project-form,
+    .new-project__content {
+      padding: 12px 16px max(24px, env(safe-area-inset-bottom));
+    }
+
+    .chat-shell__panes-button.chat-shell__project-button {
+      position: relative;
+      order: 2;
+    }
+
+    .chat-shell__project-waiting {
+      position: absolute;
+      top: 9px;
+      right: 9px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--rust);
+      box-shadow: 0 0 0 2px var(--panel);
+    }
+  }
+}

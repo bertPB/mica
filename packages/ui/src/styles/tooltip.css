@@ -1,0 +1,28 @@
+@layer components {
+  /* No box of its own, so naming a control never changes where it stands. */
+  .tooltip-trigger {
+    display: contents;
+  }
+
+  .tooltip {
+    position: fixed;
+    z-index: 1100;
+    display: grid;
+    gap: 2px;
+    width: max-content;
+    max-width: min(280px, calc(100vw - 16px));
+    padding: 6px 9px;
+    border-radius: var(--radius-sm);
+    background: var(--ink);
+    color: var(--panel);
+    font: 400 var(--type-meta) / 1.35 var(--font-chrome);
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 1;
+  }
+
+  .tooltip__content {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}

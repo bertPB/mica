@@ -1,0 +1,5 @@
+# Bun reads this file only from the directory `bun test` runs in, so the root's preload
+# is skipped when this package's own `test` script runs, and helpers' sessions land in
+# the real `~/.pi/agent/sessions`.
+[test]
+preload = ["../../scripts/test-preload.ts"]

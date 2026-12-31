@@ -1,0 +1,445 @@
+/*
+ * What a session used, and what is left of each provider's limits. Figures line up on the
+ * right of the words that name them, and bars are the shared meter.
+ */
+
+@layer components {
+  .popover.stats-panel__popover {
+    width: 340px;
+    max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 80px);
+    padding: 12px 18px 16px;
+    overflow-y: auto;
+    scrollbar-color: var(--rule-input) transparent;
+    scrollbar-width: thin;
+  }
+
+  .stats-panel__head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .stats-panel__head > h2 {
+    margin-right: auto;
+    color: var(--ink);
+    font: 600 var(--type-title) / 1.4 var(--font-chrome);
+  }
+
+  .stats-panel__head .icon-btn {
+    margin-right: -8px;
+  }
+
+  .stats-panel__age,
+  .usage-panel__age {
+    color: var(--text-muted);
+    font: 400 var(--type-meta) / 1.3 var(--font-chrome);
+  }
+
+  .stats-panel__body {
+    display: grid;
+    gap: 16px;
+    padding-top: 6px;
+  }
+
+  .stats-panel__body h3 {
+    padding-bottom: 2px;
+    color: var(--ink);
+    font: 500 var(--type-small) / 1.6 var(--font-chrome);
+  }
+
+  .stats-panel__row {
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    padding: 3px 0;
+    color: var(--text-secondary);
+    font: 400 var(--type-small) / 1.5 var(--font-chrome);
+  }
+
+  .stats-panel__row[data-nested="true"] {
+    padding-left: 16px;
+    color: var(--text-muted);
+  }
+
+  .stats-panel__row > dt {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .stats-panel__row > dd {
+    min-width: 0;
+    margin-left: auto;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+
+  .stats-panel__row > dd[data-high="true"] {
+    color: var(--live-readable);
+    font-weight: 500;
+  }
+
+  .stats-panel__body .meter {
+    margin: 4px 0;
+  }
+
+  .stats-panel__parts {
+    display: flex;
+    gap: 2px;
+    background: none;
+  }
+
+  .stats-panel__swatch {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-mark);
+  }
+
+  .stats-panel__swatch,
+  .stats-panel__parts > span {
+    background: var(--part);
+  }
+
+  .stats-panel__part--input {
+    --part: var(--facet-copper);
+  }
+
+  .stats-panel__part--output {
+    --part: var(--facet-indigo);
+  }
+
+  .stats-panel__part--cache-write {
+    --part: var(--facet-teal);
+  }
+
+  .stats-panel__approvals {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: -6px -8px -8px 0;
+    color: var(--text-secondary);
+    font: 400 var(--type-small) / 1.5 var(--font-chrome);
+  }
+
+  .stats-panel__state,
+  .usage-panel__state {
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.5 var(--font-chrome);
+  }
+
+  .stats-panel__state {
+    padding: 8px 0;
+  }
+
+  /* It hangs from a fixed line, so the views do not move under the pointer as they change. */
+  .usage-panel {
+    max-height: calc(var(--safe-viewport-height) * 0.84);
+    align-self: start;
+    margin-top: calc(var(--safe-viewport-height) * 0.08);
+  }
+
+  .usage-panel__views {
+    flex: none;
+    margin: 4px 22px 0;
+  }
+
+  .usage-panel__body {
+    display: grid;
+    min-height: 0;
+    align-content: start;
+    gap: 18px;
+    padding: 18px 22px 24px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-color: var(--rule-input) transparent;
+    scrollbar-width: thin;
+  }
+
+  .usage-panel__body > * {
+    min-width: 0;
+  }
+
+  /* One provider reads as one column; two or more stand side by side. */
+  .usage-panel__reports {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+    gap: 28px 40px;
+  }
+
+  .usage-panel__report > header {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.4 var(--font-chrome);
+  }
+
+  .usage-panel__report h3 {
+    color: var(--ink);
+    font: 600 var(--type-body) / 1.4 var(--font-chrome);
+  }
+
+  .usage-panel__report > ul {
+    display: grid;
+    gap: 16px;
+    padding-top: 12px;
+    list-style: none;
+  }
+
+  .usage-panel__limit {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    color: var(--text-secondary);
+    font: 400 var(--type-body) / 1.4 var(--font-chrome);
+  }
+
+  .usage-panel__limit small {
+    margin-left: 8px;
+    color: var(--text-muted);
+    font-size: var(--type-small);
+  }
+
+  .usage-panel__limit > b {
+    margin-left: auto;
+    color: var(--ink);
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .usage-panel__limit[data-high="true"] > b {
+    color: var(--live-readable);
+    font-weight: 500;
+  }
+
+  .usage-panel__limit + .meter {
+    margin-top: 7px;
+  }
+
+  .usage-panel__reset {
+    padding-top: 6px;
+    color: var(--text-muted);
+    font: 400 var(--type-meta) / 1.4 var(--font-chrome);
+  }
+
+  .usage-panel__attribution {
+    overflow-x: auto;
+  }
+
+  .usage-panel__attribution > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin-left: -6px;
+    font-size: var(--type-small);
+    cursor: pointer;
+  }
+
+  .usage-panel__attribution > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .usage-panel__attribution[open] > summary > svg {
+    transform: rotate(180deg);
+  }
+
+  .usage-panel__attribution > .usage-table {
+    margin-top: 8px;
+  }
+
+  .usage-history {
+    display: grid;
+    gap: 18px;
+  }
+
+  .usage-history > * {
+    min-width: 0;
+  }
+
+  .usage-history__controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+
+  .usage-chart > svg {
+    display: block;
+    overflow: visible;
+  }
+
+  .usage-chart__grid {
+    stroke: var(--rule-subtle);
+  }
+
+  .usage-chart__axis {
+    fill: var(--text-muted);
+    font: 400 var(--type-mark) var(--font-chrome);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .usage-chart__line {
+    fill: none;
+    stroke-width: 2;
+    stroke-linejoin: round;
+  }
+
+  .usage-chart__line--forecast {
+    stroke-dasharray: 3 3;
+    opacity: 0.6;
+  }
+
+  .usage-chart__now {
+    stroke: var(--non-text);
+    stroke-dasharray: 2 3;
+  }
+
+  .usage-chart__reset {
+    stroke-dasharray: 1 4;
+    stroke-width: 1.2;
+    opacity: 0.7;
+  }
+
+  .usage-chart__band {
+    opacity: 0.12;
+  }
+
+  .usage-chart__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    padding-top: 10px;
+    color: var(--text-secondary);
+    font: 400 var(--type-meta) / 1.4 var(--font-chrome);
+  }
+
+  .usage-chart__legend > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .usage-chart__swatch {
+    width: 8px;
+    height: 8px;
+    flex: none;
+    border-radius: var(--radius-mark);
+  }
+
+  /* The legend is the table, so a name there takes its line out of the picture. */
+  .usage-chart__series {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin: -4px 0 -4px -6px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    padding: 4px 6px;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+  }
+
+  .usage-chart__series:hover {
+    background: var(--select-ground);
+  }
+
+  .usage-chart__series > small {
+    margin-left: 0;
+  }
+
+  .usage-table {
+    width: 100%;
+    border-collapse: collapse;
+    color: var(--text-secondary);
+    font: 400 var(--type-small) / 1.4 var(--font-chrome);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .usage-table th,
+  .usage-table td {
+    padding: 6px 16px 6px 0;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .usage-table thead th {
+    color: var(--text-muted);
+    font: 500 var(--type-meta) / 1.3 var(--font-chrome);
+  }
+
+  .usage-table tbody th {
+    color: var(--ink);
+    font-weight: 400;
+  }
+
+  .usage-table small {
+    margin-left: 8px;
+    color: var(--text-muted);
+    font-size: var(--type-meta);
+  }
+
+  .usage-table tr[data-hidden="true"] {
+    opacity: 0.45;
+  }
+
+  .usage-table--figures :is(th, td):not(:first-child) {
+    padding: 6px 0 6px 20px;
+    text-align: right;
+  }
+
+  .usage-table--figures tbody th {
+    position: relative;
+    width: 100%;
+    max-width: 0;
+    overflow: hidden;
+    border-radius: var(--radius-sm);
+    padding-left: 8px;
+    isolation: isolate;
+    text-overflow: ellipsis;
+  }
+
+  .usage-table--figures :is(thead, tfoot) th:first-child {
+    padding-left: 8px;
+  }
+
+  .usage-table--figures tfoot > tr > * {
+    border-top: 1px solid var(--rule-subtle);
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  /* The bar lies under the name rather than in a column of its own. */
+  .usage-table__share {
+    position: absolute;
+    z-index: -1;
+    inset: 3px auto 3px 0;
+    border-radius: var(--radius-sm);
+    background: var(--select-ground);
+  }
+
+  @media (max-width: 760px) {
+    .bottom-sheet.stats-panel__popover {
+      padding-inline: 20px;
+    }
+
+    .usage-panel {
+      max-height: calc(var(--safe-viewport-height) - 32px);
+      margin-top: 16px;
+    }
+
+    .usage-table {
+      display: block;
+      overflow-x: auto;
+    }
+
+    .usage-table--figures tbody th {
+      width: auto;
+      min-width: 150px;
+      max-width: 190px;
+    }
+  }
+}

@@ -1,0 +1,219 @@
+# The mica server. Build it on the machine that owns your code and your mica state.
+#
+# See docs/docker.md for the pairing step, a reverse proxy, and for building the UI on a
+# client machine.
+# RTK lives in /usr/local/bin; package-local TS/JS and Python language servers live
+# in /app. The agent host owns their processes under PUID/PGID, not Compose services.
+
+services:
+  mica:
+    build:
+      context: .
+      args:
+        # Google Cloud CLI is the largest optional layer (~800 MB). Set this to 0
+        # when Vertex/gcloud is not used on this server.
+        MICA_WITH_GCLOUD: "${MICA_WITH_GCLOUD:-1}"
+    image: mica:local
+    # This image is built here and lives in no registry. `never` makes a
+    # `docker compose pull`, which many deploy tools run before `up`, skip it
+    # instead of stopping with "pull access denied". Unlike `build`, it also stops `up`
+    # from building the image a second time right after the tool's own build step,
+    # which cost a full image export on every deploy. `up` still builds it when it is
+    # missing; use `up --build` to rebuild by hand.
+    pull_policy: never
+    container_name: mica
+    restart: unless-stopped
+    # The server runs as PID 1, and PID 1 inherits any child whose own parent has
+    # already gone. Nothing in the server waits on a process it did not start, so
+    # those children stayed as zombie entries: 11 of them inside eight minutes on a
+    # working box. An init process sits in front and reaps them.
+    init: true
+    # Docker's default seccomp profile blocks the kernel keyring, where MCP OAuth
+    # stores its tokens. This is that profile plus the three keyring syscalls.
+    # See "Kernel keyring for MCP sign-in" in docs/docker.md.
+    security_opt:
+      - seccomp=./docker/seccomp-keyring.json
+    logging:
+      driver: json-file
+      options:
+        max-size: "${MICA_DOCKER_LOG_MAX_SIZE:-50m}"
+        max-file: "${MICA_DOCKER_LOG_MAX_FILES:-5}"
+    # Optional. Put provider API keys here if they are not already in Pi's auth.json.
+    # env_file:
+    #   - .env
+    # Every value below reads from the environment, with the fallback after ":-" used
+    # when you set nothing. Set them in your deploy tool's environment, or in a .env
+    # file next to this compose file. A bare literal here would ignore both.
+    environment:
+      # Own the files the agent writes. Match the account that owns your code.
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+      TZ: "${TZ:-UTC}"
+      MICA_LOG_LEVEL: "${MICA_LOG_LEVEL:-info}"
+      # Where the server's own records go, in addition to the container log.
+      #
+      # The container log is replaced along with the container, so a deploy carrying
+      # one fix destroys the evidence for the next failure. The default here is inside
+      # the state volume, which survives. Two files are kept, 32 MB each.
+      MICA_LOG_FILE: "${MICA_LOG_FILE:-/home/bun/.mica/server/logs/mica.log}"
+
+      # Who the agent commits as. Without these, a commit inside the container fails
+      # with "Author identity unknown". An empty value is dropped by the entrypoint,
+      # so leaving them unset is safe and changes nothing.
+      GIT_AUTHOR_NAME: "${GIT_AUTHOR_NAME:-}"
+      GIT_AUTHOR_EMAIL: "${GIT_AUTHOR_EMAIL:-}"
+
+      # combined: serve the built UI from this same origin. One address works from a
+      #           phone, a laptop, and from outside your network.
+      # server:   API and WebSocket only. You serve the UI yourself on a client machine.
+      MICA_MODE: "${MICA_MODE:-combined}"
+
+      # Every browser origin the UI is loaded from, comma separated. This is about the
+      # address in the address bar, not about which network the device is on. Behind a
+      # reverse proxy the browser sends the public address, so that is what belongs
+      # here, for example https://mica.example. The server's own loopback origins
+      # are always allowed and need no entry. Empty is correct only when you reach the
+      # server on loopback.
+      MICA_ALLOWED_ORIGINS: "${MICA_ALLOWED_ORIGINS:-}"
+      MICA_TUNNEL_SPIKE: "${MICA_TUNNEL_SPIKE:-0}"
+
+      # Detach a quiet session after this many minutes. 0 disables only the idle timer.
+      MICA_IDLE_TIMEOUT: "${MICA_IDLE_TIMEOUT:-15}"
+      # Detach a quiet session this many minutes after the last viewer leaves.
+      # 0 disables only the viewer grace timer.
+      MICA_VIEWER_GRACE: "${MICA_VIEWER_GRACE:-3}"
+      # At this cap, stop the least recently used idle host to make room.
+      # Refuse another host only if none can be stopped.
+      MICA_MAX_HOSTS: "${MICA_MAX_HOSTS:-6}"
+      # How many chats one project may hold at once.
+      MICA_MAX_SESSIONS_PER_HOST: "${MICA_MAX_SESSIONS_PER_HOST:-16}"
+      # Long-term memory: SQLite keyword search, no extra service. "off" removes the tools.
+      MICA_MEMORY: "${MICA_MEMORY:-on}"
+      # How long a running background subagent goes between check-ins, in minutes.
+      # A check-in is a cheap read-only agent handed the end of the running agent's
+      # transcript; it reports back only when it finds trouble, so each one costs a model call.
+      # "0" turns them off. The agent type doing the reading should be read-only and
+      # cheap; it is spawned per check, per running agent.
+      #
+      # Unrelated to MICA_WATCHDOG below, which watches the container, not agents.
+      MICA_AGENT_CHECKIN_MINUTES: "${MICA_AGENT_CHECKIN_MINUTES:-3}"
+      MICA_AGENT_CHECKIN_AGENT: "${MICA_AGENT_CHECKIN_AGENT:-Explore}"
+
+      # Give up and let the restart policy replace a server that has stopped answering.
+      #
+      # A blocked event loop cannot notice itself: no timer fires and no signal handler
+      # runs, so nothing inside the process can act. The health check below sees it, but
+      # Docker only restarts on exit, not on unhealthy — one wedged server sat there
+      # through twenty-six failed checks. This is what turns that into a restart.
+      #
+      # Six failures fifteen seconds apart, so roughly a minute and a half of silence
+      # before it gives up. "off" disables it.
+      #
+      # Empty on purpose. The entrypoint's own default is "on" unless the debugger is
+      # turned on below, and passing "on" from here would have overridden that rule and
+      # killed a process paused at a breakpoint. Set it to force either answer.
+      MICA_WATCHDOG: "${MICA_WATCHDOG:-}"
+      MICA_WATCHDOG_FAILURES: "${MICA_WATCHDOG_FAILURES:-6}"
+      MICA_WATCHDOG_INTERVAL: "${MICA_WATCHDOG_INTERVAL:-15}"
+      # Silence allowed at startup, while a large session store is read for the first time.
+      MICA_WATCHDOG_GRACE: "${MICA_WATCHDOG_GRACE:-90}"
+
+      # Bun's debugger, off unless you set this to "on".
+      #
+      # The inspector cannot interrupt a tight synchronous loop. Use the complete
+      # WebSocket URL printed at startup. Bun has no /json/list endpoint.
+      #
+      # Keep it on loopback and do not publish the port: an open inspector runs
+      # arbitrary code. Turning it on disables the watchdog unless you set
+      # MICA_WATCHDOG yourself.
+      MICA_INSPECT: "${MICA_INSPECT:-off}"
+
+      # Where base Pi keeps hosts, provider credentials, the memory database,
+      # and every conversation written since the move to Pi.
+      #
+      # Nothing is mounted at this path. It is a symlink the entrypoint makes to the
+      # `pi-agent` subdirectory of the state volume below, so Pi finds its standard
+      # global directory while the bytes stay in the one mount that is backed up.
+      # Changing this path does not move or reset credentials, sessions, skills or
+      # agents; it only changes where Pi is told to look.
+      MICA_PI_AGENT_DIR: "${MICA_PI_AGENT_DIR:-/home/bun/.pi/agent}"
+
+      # Google Cloud, for Pi's Vertex AI provider. Vertex counts as signed in only
+      # when a project and a region are both set, so leaving these empty turns it off.
+      # Sign in once with:
+      #   docker compose exec -u bun mica gcloud auth application-default login \
+      #     --no-launch-browser
+      # `-u bun` matters: an exec without it runs as root and leaves a file the agent
+      # cannot read until the next start repairs it.
+      GOOGLE_CLOUD_PROJECT: "${GOOGLE_CLOUD_PROJECT:-}"
+      GOOGLE_CLOUD_LOCATION: "${GOOGLE_CLOUD_LOCATION:-}"
+      # Where gcloud keeps that login. The default is inside the state directory, which
+      # is on a volume, so a rebuild does not ask you to sign in again. Point it at a
+      # gcloud directory you already have on the host if you would rather share one,
+      # and mount that directory into the container as well.
+      CLOUDSDK_CONFIG: "${MICA_GCLOUD_CONFIG:-/home/bun/.mica/server/gcloud}"
+      # Only set this to name a credentials file yourself, such as a service account
+      # key. Left empty, Pi finds the gcloud login through the link the entrypoint
+      # makes. A path to a file that is not there stops the Vertex provider with an
+      # error, so do not guess at one.
+      GOOGLE_APPLICATION_CREDENTIALS: "${GOOGLE_APPLICATION_CREDENTIALS:-}"
+    # Chromium keeps its renderer memory in /dev/shm. Docker gives a container 64 MB
+    # by default, which is not enough for a real page, and the tab dies mid-load.
+    shm_size: "${MICA_SHM:-1gb}"
+    # A ceiling on the whole container: server, agent hosts, language servers,
+    # terminals and browsers. Without one, a runaway here can push the entire
+    # machine into swap, and then every container on it stalls, this one included.
+    # Past the limit the kernel kills a process inside this container instead.
+    mem_limit: "${MICA_MEM_LIMIT:-6g}"
+    ports:
+      # Which host address the port is published on. The default is loopback, which is
+      # only reachable by a reverse proxy running on this machine itself.
+      #
+      # A proxy in a container cannot reach loopback in this container. Two ways out,
+      # best first:
+      #   1. Put both on one network. Delete this whole ports block, run
+      #      `docker network connect mica <proxy-container>`, and point the proxy at
+      #      http://mica:30141. Nothing is published at all.
+      #   2. Publish on this machine's address, by setting MICA_BIND=192.168.1.20 or
+      #      whatever that address is. Everything on your LAN can then reach the server
+      #      directly, going around the proxy and any sign in you put there, so only do
+      #      this on a network you trust.
+      #
+      # "0.0.0.0" publishes on every interface. Avoid it. Docker forwards a published
+      # port before the machine's firewall sees it, so the firewall will not save you.
+      - "${MICA_BIND:-127.0.0.1}:30141:30141"
+    volumes:
+      # All persistent state, in one directory on the host. Back this up.
+      #
+      # The entrypoint keeps the agent's files in pi-agent/ and exposes that at
+      # /home/bun/.pi/agent, so an upgrade keeps credentials and sessions without a
+      # fragile second bind mount.
+      - ${MICA_STATE:-./data/mica}:/home/bun/.mica
+      # The code the agent works on. MICA_WORKSPACE is the path on this machine.
+      #
+      # MICA_WORKSPACE_MOUNT is where it appears inside the container, and it
+      # matters when you carry old sessions across. Every session records the absolute
+      # directory it ran in. Mount your code at that same path and the old sessions
+      # resume as they are. Change the path and they list but cannot reopen.
+      - ${MICA_WORKSPACE:-./workspace}:${MICA_WORKSPACE_MOUNT:-/workspace}
+      # Optional. Lets the agent push and open pull requests as you.
+      #
+      # Set MICA_GH_HOSTS to the gh login on this machine, for example
+      # /home/you/.config/gh/hosts.yml. The entrypoint copies it to a private file
+      # inside the container, so gh cannot write back to yours.
+      #
+      # Read docs/docker.md first: this hands the container your GitHub access, and a
+      # container the agent runs in is a container the agent can read secrets from.
+      #
+      # The default mounts /dev/null, which is a character device rather than a file,
+      # so the entrypoint skips it. An unset path cannot be left out of this list,
+      # because Docker turns a missing bind source into an empty directory.
+      - ${MICA_GH_HOSTS:-/dev/null}:/run/mica/gh-hosts.yml:ro
+    networks:
+      - mica
+
+networks:
+  mica:
+    # Given a fixed name so a reverse proxy's container can join it:
+    #   docker network connect mica <proxy-container>
+    name: mica

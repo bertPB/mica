@@ -1,0 +1,82 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.5.8/schema.json",
+  "files": {
+    "includes": [
+      "biome.json",
+      "*.json",
+      "*.jsonc",
+      "packages/**/*.ts",
+      "packages/**/*.tsx",
+      "packages/**/*.css",
+      "packages/**/*.json",
+      "packages/**/*.jsonc",
+      "scripts/**/*.ts",
+      "packages/desktop/src-tauri/shell.js",
+      "!**/dist",
+      "!packages/desktop/runner/target",
+      "!packages/desktop/src-tauri/target",
+      "!packages/desktop/src-tauri/gen",
+      "!!.pi",
+      "!!.worktrees"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "tab",
+    "lineEnding": "lf",
+    "lineWidth": 100
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "a11y": "off",
+      "style": { "noDescendingSpecificity": "off" }
+    }
+  },
+  "assist": {
+    "enabled": true,
+    "actions": {
+      "source": {
+        "recommended": true
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["**/*.json", "**/*.jsonc", "**/biome.json"],
+      "formatter": {
+        "indentStyle": "space",
+        "indentWidth": 2
+      }
+    },
+    {
+      "includes": ["**/*.css"],
+      "formatter": {
+        "indentStyle": "space",
+        "indentWidth": 2
+      }
+    },
+    {
+      "includes": ["packages/ui/**/*.tsx"],
+      "linter": {
+        "rules": {
+          "a11y": {
+            "noStaticElementInteractions": "off",
+            "useKeyWithClickEvents": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/ui/src/App.tsx", "packages/ui/src/components/FilePanel.tsx"],
+      "linter": {
+        "rules": {
+          "a11y": {
+            "useSemanticElements": "off"
+          }
+        }
+      }
+    }
+  ]
+}

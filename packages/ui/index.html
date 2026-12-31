@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!--
+      `viewport-fit=cover` lets the page draw behind Android's navigation bar, so the
+      bar shows the app instead of a colour of its own. Chrome does this in a tab, and
+      in an installed app once its edge-to-edge mode is on; elsewhere the bar takes the
+      manifest's `background_color`, fixed at install. The safe-area insets keep every
+      control clear of the bars either way.
+    -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <title>mica</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="alternate icon" type="image/png" sizes="512x512" href="/icon-512.png" />
+    <!--
+      Installed as an app. There is no service worker and nothing is cached: the UI is
+      useless without a live connection to its server, so an offline copy of the shell
+      would only ever show a spinner. Chrome stopped requiring one to install in 108.
+
+      `apple-touch-icon` is the home screen icon on iOS, and iOS composites it on
+      black, so it points at the full-square icon rather than one with transparent
+      corners. `theme-color` is the starting value only. It is rewritten
+      from the live palette in `applyAppearance`, because the mode is a setting. A
+      narrow window is one panel, so it gets the panel's colour rather than the ground's.
+
+      `crossorigin="use-credentials"` is what makes this work behind a sign-in page.
+      A manifest is fetched with credentials omitted by default, even from its own
+      origin, so a proxy that guards the whole host answers it with 401 while every
+      other request on the page succeeds. This attribute puts the cookie back on that
+      one fetch. It costs nothing when there is no sign-in page in front.
+    -->
+    <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+    <link rel="apple-touch-icon" href="/icon-maskable-512.png" />
+    <meta name="theme-color" media="(max-width: 760px)" content="#f8f3eb" />
+    <meta name="theme-color" content="#efe7db" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="mica" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!--
+      Geologica is bundled through @fontsource-variable, so only the mono face is
+      fetched. It carries paths, ids, commands and output, never labels or timings.
+    -->
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

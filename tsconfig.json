@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "target": "ESNext",
+    "module": "Preserve",
+    "moduleResolution": "bundler",
+    "moduleDetection": "force",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "noUncheckedIndexedAccess": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitAny": false,
+    "types": ["bun"]
+  },
+  // packages/ui has its own tsconfig (JSX + DOM lib); checking it from here would
+  // need those settings applied repo-wide. Run `bun run type-check` to cover both.
+  "exclude": ["node_modules", "**/dist", "packages/ui"]
+}

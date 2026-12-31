@@ -1,0 +1,175 @@
+/*
+ * The panel rail.
+ *
+ * A column of named cells on the ground at the window's right edge, present whether or not
+ * a pane is open. It draws no panel and no rule. The lit cell is a raised chip, like the
+ * selected row in the sidebar. On a phone the panes are tiles in the Tools sheet instead.
+ */
+
+@layer components {
+  .panel-rail {
+    display: flex;
+    width: 80px;
+    height: 100%;
+    flex: none;
+    flex-direction: column;
+    gap: 5px;
+    padding: 9px 10px 9px 2px;
+    /* The panes slide out from under it. */
+    background: var(--ground);
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+
+  /* A session that is still opening has the column already, so its rail moves nothing. */
+  @media (min-width: 761px) {
+    .chat-shell:has(.chat-view) > .frame-settings-rail:empty {
+      display: block;
+      width: 80px;
+      flex: none;
+    }
+  }
+
+  .panel-rail__cell {
+    display: grid;
+    flex: none;
+    justify-items: center;
+    gap: 4px;
+    border: 0;
+    border-radius: var(--radius);
+    padding: 9px 0 7px;
+    background: transparent;
+    color: var(--text-muted);
+    font: 400 var(--type-meta) / 1.5 var(--font-chrome);
+    transition:
+      background-color var(--motion-fast) var(--ease-enter),
+      color var(--motion-fast) var(--ease-enter);
+  }
+
+  .panel-rail__cell > svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .panel-rail__cell:hover,
+  .panel-rail__cell:focus-visible {
+    background: var(--ground-2);
+    color: var(--ink);
+    outline-offset: -2px;
+  }
+
+  .panel-rail__cell[aria-pressed="true"],
+  .panel-rail__cell[aria-expanded="true"] {
+    background: transparent;
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  .panel-rail__cell[aria-expanded="true"] {
+    background: var(--surface);
+    box-shadow: var(--shadow-chip);
+  }
+
+  .panel-rail__count {
+    position: absolute;
+    top: 4px;
+    left: calc(50% + 5px);
+    display: flex;
+    min-width: 16px;
+    height: 16px;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius-xs);
+    padding: 0 4px;
+    background: var(--ground-3);
+    color: var(--ink);
+    font: 500 var(--type-mark) / 1 var(--font-chrome);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .panel-rail__count[data-tone="waiting"] {
+    background: var(--straw);
+    color: var(--straw-ink);
+  }
+
+  .panel-rail__count[data-tone="failure"] {
+    background: var(--failure);
+    color: var(--failure-ink);
+  }
+
+  /* The phone's Tools sheet: a tile per pane, saying what the pane holds now. */
+  .tools-sheet__tiles {
+    display: grid;
+    flex: none;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    padding: 2px 16px 10px;
+  }
+
+  .tools-sheet__tile {
+    display: flex;
+    height: 96px;
+    min-width: 0;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    border: 0;
+    border-radius: var(--radius-card);
+    padding: 13px 12px 12px;
+    background: var(--field);
+    color: var(--ink);
+    text-align: left;
+    transition:
+      background-color var(--motion-fast) linear,
+      transform var(--motion-fast) linear;
+  }
+
+  .tools-sheet__tile > svg {
+    width: 24px;
+    height: 24px;
+    color: var(--text-secondary);
+  }
+
+  .tools-sheet__tile > span {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .tools-sheet__tile b {
+    display: block;
+    font: 500 var(--type-reading) / 1.2 var(--font-chrome);
+  }
+
+  .tools-sheet__tile small {
+    display: block;
+    margin-top: 3px;
+    overflow: hidden;
+    color: var(--text-muted);
+    font: 400 var(--type-meta) / 1.3 var(--font-chrome);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tools-sheet__tile small.tools-sheet__note--failure {
+    color: var(--failure-readable);
+  }
+
+  .tools-sheet__tile--active {
+    background: var(--select-ground);
+  }
+
+  .tools-sheet__tile:active:not(:disabled) {
+    background: var(--pressed);
+    transform: scale(0.97);
+  }
+
+  .tools-sheet__tile:disabled {
+    cursor: default;
+    opacity: 0.42;
+  }
+
+  .tools-sheet__archive > .sheet-row {
+    color: var(--text-muted);
+    font-size: var(--type-reading);
+  }
+}

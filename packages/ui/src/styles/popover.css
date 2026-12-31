@@ -1,0 +1,91 @@
+@layer components {
+  .popover {
+    position: fixed;
+    z-index: 1050;
+    display: block;
+    min-width: 190px;
+    max-width: 280px;
+    width: max-content;
+    padding: 6px;
+    border-radius: var(--radius-float);
+    background: var(--raised);
+    box-shadow: var(--shadow-float);
+    transition:
+      opacity var(--motion-pop) var(--ease-spring),
+      scale var(--motion-pop) var(--ease-spring);
+
+    @starting-style {
+      opacity: 0;
+      scale: 0.94;
+    }
+  }
+
+  .popover[data-ghost] {
+    opacity: 0;
+    scale: 0.97;
+  }
+
+  .popover__section {
+    display: grid;
+    gap: 1px;
+  }
+
+  .popover__section-label {
+    padding: 7px 10px 4px;
+    color: var(--text-muted);
+    font: 500 var(--type-meta) / 1.2 var(--font-chrome);
+  }
+
+  .popover__divider {
+    height: 1px;
+    margin: 6px 10px;
+    background: var(--rule-subtle);
+  }
+
+  .popover__item {
+    display: flex;
+    width: 100%;
+    min-height: 34px;
+    align-items: center;
+    gap: 11px;
+    border: 0;
+    border-radius: var(--radius);
+    padding: 0 10px;
+    background: transparent;
+    color: var(--ink);
+    font: 400 var(--type-body) / 1.35 var(--font-chrome);
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .popover__item > svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    color: var(--text-muted);
+  }
+
+  .popover__item > small {
+    margin-left: auto;
+    padding-left: 12px;
+    color: var(--text-muted);
+    font-size: var(--type-meta);
+  }
+
+  .popover__item > .popover__check {
+    margin-left: auto;
+    color: var(--ink);
+  }
+
+  .popover__item:hover:not(:disabled) {
+    background: var(--raised-hover);
+  }
+
+  .popover__item:disabled {
+    color: var(--text-quiet);
+  }
+
+  .popover__item--destructive {
+    color: var(--failure-readable);
+  }
+}

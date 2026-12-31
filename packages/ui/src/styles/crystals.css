@@ -1,0 +1,87 @@
+/*
+ * The crystals behind a new session. Each mineral has four shades, light to dark, and the
+ * joints between crystals are the sheet showing through.
+ */
+
+@layer components {
+  .crystal-field {
+    --crystal-copper-1: #d9a27a;
+    --crystal-copper-2: #c88a5c;
+    --crystal-copper-3: #b07446;
+    --crystal-copper-4: #965d37;
+    --crystal-rose-1: #d0a3a8;
+    --crystal-rose-2: #bb848c;
+    --crystal-rose-3: #a16873;
+    --crystal-rose-4: #87515d;
+    --crystal-teal-1: #a8c2b6;
+    --crystal-teal-2: #87aa9c;
+    --crystal-teal-3: #698f81;
+    --crystal-teal-4: #507466;
+    --crystal-indigo-1: #bbb1cc;
+    --crystal-indigo-2: #a195b9;
+    --crystal-indigo-3: #8779a4;
+    --crystal-indigo-4: #6d608b;
+    --crystal-straw-1: #ead49f;
+    --crystal-straw-2: #dcc07c;
+    --crystal-straw-3: #c6a75d;
+    --crystal-straw-4: #a88b48;
+    --crystal-ground-1: #faf5ee;
+    --crystal-ground-2: #f6efe5;
+    --crystal-ground-3: #f2e8dd;
+    --crystal-ground-4: #ede1d2;
+    --crystal-graphite-1: #7b6f66;
+    --crystal-graphite-2: #62574f;
+    --crystal-graphite-3: #4d4640;
+    --crystal-graphite-4: #3a3330;
+
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .dark .crystal-field {
+    --crystal-copper-1: #b87a4b;
+    --crystal-copper-2: #9d633b;
+    --crystal-copper-3: #815031;
+    --crystal-copper-4: #68432c;
+    --crystal-rose-1: #a16873;
+    --crystal-rose-2: #87515d;
+    --crystal-rose-3: #70434e;
+    --crystal-rose-4: #5b3841;
+    --crystal-teal-1: #6c9284;
+    --crystal-teal-2: #527668;
+    --crystal-teal-3: #426156;
+    --crystal-teal-4: #354e45;
+    --crystal-indigo-1: #8779a4;
+    --crystal-indigo-2: #6d608b;
+    --crystal-indigo-3: #584d72;
+    --crystal-indigo-4: #463e5a;
+    --crystal-straw-1: #c6a75d;
+    --crystal-straw-2: #a88b48;
+    --crystal-straw-3: #87703c;
+    --crystal-straw-4: #6b5932;
+    --crystal-ground-1: #2b2523;
+    --crystal-ground-2: #302927;
+    --crystal-ground-3: #362e2b;
+    --crystal-ground-4: #3d3430;
+    --crystal-graphite-1: #a3937f;
+    --crystal-graphite-2: #85776a;
+    --crystal-graphite-3: #685c53;
+    --crystal-graphite-4: #514740;
+  }
+
+  .crystal-field svg {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    display: block;
+  }
+
+  .crystal-field polygon {
+    stroke: var(--panel);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+    transition: fill var(--motion-move) var(--ease-enter);
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "name": "mica-monorepo",
+  "version": "0.0.0",
+  "description": "Web UI for the base Pi coding agent (@earendil-works/pi-coding-agent)",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.5",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "bun": ">=1.3.14"
+  },
+  "license": "MIT",
+  "scripts": {
+    "type-check": "bun run --filter '*' type-check",
+    "//test": "Per package, and in sequence. A bare `bun test` at the root discovers no files here and still exits 0, so it would report success while running nothing.",
+    "test": "bun test packages/protocol && bun test packages/agent-host && bun test packages/server && bun test packages/cli && bun test packages/ui",
+    "//verify": "Acceptance checks that run against a real host and a real credential store, so they cannot pass against a fake. They need one authenticated provider and are not for unattended CI.",
+    "verify:catalog-auth": "bun run scripts/verify-catalog-auth.ts",
+    "verify:agreement": "bun run scripts/verify-host-server-agreement.ts",
+    "verify:store": "bun run scripts/verify-store-reads-host-writes.ts",
+    "verify:settings": "bun run scripts/verify-settings-agreement.ts",
+    "verify:host-e2e": "bun run scripts/verify-host-e2e.ts",
+    "verify:memory-e2e": "bun run scripts/verify-memory-e2e.ts",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "lint": "biome lint .",
+    "lint:fix": "biome lint --write .",
+    "check": "biome check .",
+    "check:fix": "biome check --write .",
+    "build": "bun run --cwd packages/ui build",
+    "start": "bun run packages/cli/src/main.ts",
+    "start:server": "bun run packages/cli/src/server-main.ts",
+    "start:ui": "bun run --cwd packages/ui serve",
+    "dev:server": "bun run scripts/dev-server.ts",
+    "dev:ui": "bun run --cwd packages/ui dev",
+    "verify:search": "bun run scripts/verify-web-search-details.ts"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.10.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.8",
+    "@types/bun": "^1.3.14",
+    "@types/proper-lockfile": "^4.1.4",
+    "typescript": "~5.9.0"
+  },
+  "patchedDependencies": {
+    "@earendil-works/pi-coding-agent@1.10.0": "patches/@earendil-works%2Fpi-coding-agent@1.10.0.patch",
+    "pi-web-access@0.28.0": "patches/pi-web-access@0.28.0.patch",
+    "@tintinweb/pi-subagents@0.19.0": "patches/@tintinweb%2Fpi-subagents@0.19.0.patch",
+    "pi-mcp-adapter@7.0.1": "patches/pi-mcp-adapter@7.0.1.patch",
+    "pi-claude-marketplace@0.19.2": "patches/pi-claude-marketplace@0.19.2.patch"
+  }
+}

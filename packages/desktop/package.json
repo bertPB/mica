@@ -1,0 +1,13 @@
+{
+  "name": "@mica/desktop",
+  "version": "0.0.0",
+  "description": "mica desktop app. A window that pairs with a mica server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bunx @tauri-apps/cli@2.11.4 dev",
+    "build": "bunx @tauri-apps/cli@2.11.4 build",
+    "build:runner": "cd runner && cargo build --release",
+    "icons": "bunx @tauri-apps/cli@2.11.4 icon ../ui/public/icon-512.png"
+  }
+}

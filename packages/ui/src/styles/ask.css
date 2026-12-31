@@ -1,0 +1,467 @@
+/*
+ * The question card. Open, it stands where the reply box was; folded, it is a strip tucked
+ * behind the top of that box.
+ */
+
+@layer components {
+  .chat-view__bottom-overlay:has(> .ask-card[data-collapsed="false"]) {
+    bottom: 0;
+  }
+
+  .chat-view__bottom-overlay:has(> .ask-card[data-collapsed="false"]) ~ .chat-view__composer {
+    visibility: hidden;
+  }
+
+  .ask-card {
+    display: flex;
+    width: min(var(--reading-width), calc(100% - 2 * var(--reading-gutter)));
+    max-height: min(640px, calc(100dvh - 180px));
+    flex: none;
+    flex-direction: column;
+    margin: 0 auto 1.125rem;
+    border-radius: var(--radius-card);
+    background: var(--raised);
+    box-shadow: var(--shadow-chip), var(--shadow-panel);
+    outline: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    transition: transform var(--motion-pop) var(--ease-spring);
+    animation: ask-open var(--motion-move) var(--ease-spring);
+  }
+
+  /* It grows out of the box it covers. The negative sides leave room for its shadow. */
+  @keyframes ask-open {
+    from {
+      clip-path: inset(max(0px, 100% - 96px) -12px -12px round var(--radius-card));
+    }
+
+    to {
+      clip-path: inset(-12px round var(--radius-card));
+    }
+  }
+
+  .ask-card[data-collapsed="true"] {
+    width: calc(min(var(--reading-width), 100% - 2 * var(--reading-gutter)) - 28px);
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: -12px;
+    border-radius: var(--radius-float) var(--radius-float) 0 0;
+    background: var(--surface-low);
+    padding-bottom: 12px;
+    animation: ask-fold var(--motion-slide) var(--ease-spring);
+  }
+
+  @keyframes ask-fold {
+    from {
+      transform: translateY(100%);
+    }
+  }
+
+  .ask-card__answered {
+    display: flex;
+    min-height: 36px;
+    flex: none;
+    align-items: center;
+    gap: 14px;
+    border: 0;
+    border-bottom: 1px solid var(--rule-subtle);
+    background: transparent;
+    padding: 0 19px;
+    color: var(--text-muted);
+    cursor: pointer;
+    font: 400 var(--type-small) / 1.35 var(--font-chrome);
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .ask-card__answered:hover {
+    background: var(--raised-hover);
+  }
+
+  .ask-card__answered > * {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ask-card__answered > b {
+    max-width: 60%;
+    flex: none;
+    margin-left: auto;
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  .ask-card__head {
+    display: flex;
+    width: 100%;
+    flex: none;
+    align-items: flex-start;
+    gap: 10px;
+    border: 0;
+    background: transparent;
+    padding: 16px 17px 8px 19px;
+    color: var(--ink);
+    cursor: pointer;
+    text-align: left;
+  }
+
+  .ask-card__mark {
+    display: grid;
+    width: 22px;
+    height: 22px;
+    flex: none;
+    place-items: center;
+    border-radius: var(--radius-sm);
+    background: var(--straw);
+    color: var(--straw-ink);
+    font: 600 var(--type-body) / 1 var(--font-chrome);
+  }
+
+  .ask-card__question {
+    min-width: 0;
+    flex: 1;
+    font: 600 var(--type-head) / 1.4 var(--font-chrome);
+    white-space: pre-line;
+  }
+
+  [data-long="true"] > .ask-card__question {
+    font-weight: 400;
+    font-size: var(--type-reading);
+    line-height: 1.55;
+  }
+
+  .ask-card__step {
+    flex: none;
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 22px var(--font-chrome);
+  }
+
+  .ask-card__caret {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    margin-top: 5px;
+    color: var(--text-muted);
+    transition: transform var(--motion-pop) var(--ease-spring);
+  }
+
+  .ask-card__head[aria-expanded="true"] > .ask-card__caret {
+    transform: rotate(180deg);
+  }
+
+  [data-collapsed="true"] > .ask-card__head {
+    align-items: center;
+    padding: 9px 15px;
+  }
+
+  [data-collapsed="true"] .ask-card__question {
+    overflow: hidden;
+    font: 500 var(--type-body) / 1.4 var(--font-chrome);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  [data-collapsed="true"] .ask-card__caret {
+    margin-top: 0;
+  }
+
+  .ask-card__ended {
+    flex: 1;
+    padding: 9px 15px;
+    color: var(--text-secondary);
+    font: 400 var(--type-body) / 1.4 var(--font-chrome);
+  }
+
+  .ask-card__ended + .ask-card__quiet {
+    margin: 6px;
+  }
+
+  .ask-card__body {
+    flex: none;
+    padding: 0 11px 10px;
+  }
+
+  .ask-card__body:empty {
+    display: none;
+  }
+
+  .ask-card__option {
+    display: flex;
+    width: 100%;
+    gap: 13px;
+    border: 0;
+    border-radius: var(--radius);
+    background: transparent;
+    padding: 9px 10px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font: 400 var(--type-body) / 1.5 var(--font-chrome);
+    text-align: left;
+    transition: background-color var(--motion-fast) linear;
+  }
+
+  .ask-card__option:hover {
+    background: color-mix(in oklab, var(--select-ground) 50%, transparent);
+  }
+
+  .ask-card__option[data-selected="true"] {
+    background: var(--select-ground);
+  }
+
+  /* Inert for a moment after a replay, so a click already in flight cannot answer. */
+  .ask-card__option[data-inert="true"] {
+    cursor: default;
+    pointer-events: none;
+  }
+
+  .ask-card__option:focus-visible,
+  .ask-card__quiet:focus-visible,
+  .ask-card__send:focus-visible {
+    outline: 2px solid var(--live);
+    outline-offset: 1px;
+  }
+
+  .ask-card__control {
+    width: 17px;
+    height: 17px;
+    flex: none;
+    margin-top: 2px;
+    border: 1.5px solid var(--text-muted);
+    border-radius: 50%;
+    transition: border-width var(--motion-fast) var(--ease-enter);
+  }
+
+  .ask-card__control[data-shape="square"] {
+    border-radius: var(--radius-xs);
+  }
+
+  .ask-card__control[data-on="true"] {
+    border: 5px solid var(--ink);
+  }
+
+  .ask-card__option-body {
+    display: grid;
+    min-width: 0;
+    gap: 1px;
+  }
+
+  .ask-card__option-label {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .ask-card__option-label > em {
+    margin-left: 9px;
+    color: var(--text-muted);
+    font-style: normal;
+    font-weight: 400;
+    font-size: var(--type-meta);
+  }
+
+  .ask-card__option-description {
+    white-space: pre-line;
+  }
+
+  .ask-card__preview {
+    margin: 4px 10px 8px 40px;
+    border-radius: var(--radius);
+    background: var(--well-card);
+    padding: 10px 13px;
+    color: var(--text-secondary);
+    font: 400 var(--type-meta) / 1.55 var(--font-machine);
+    overflow-x: auto;
+    white-space: pre-wrap;
+  }
+
+  /* The question scrolls under it, so a long one never takes the answer out of reach. */
+  .ask-card__foot {
+    position: sticky;
+    bottom: 0;
+    flex: none;
+    background: inherit;
+  }
+
+  .ask-card__reply {
+    border-top: 1px solid var(--rule-subtle);
+    margin: 0 19px;
+    padding: 12px 0 0;
+  }
+
+  .ask-card__reply > textarea {
+    display: block;
+    width: 100%;
+    max-height: 4lh;
+    resize: none;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    caret-color: var(--live);
+    /* Whole pixels, as in the reply box: its height is measured the same way. */
+    font: 400 var(--type-reading) / round(1.6em, 1px) var(--font-prose);
+    outline: none;
+  }
+
+  .ask-card__reply > textarea::placeholder {
+    color: var(--text-muted);
+  }
+
+  /* Typed, then set aside by picking an option: kept, but it is not the answer. */
+  .ask-card__reply > textarea[data-chosen="false"] {
+    color: var(--text-muted);
+  }
+
+  .ask-card__reply > .ask-card__note {
+    margin-top: 10px;
+    border-top: 1px solid var(--rule-subtle);
+    border-radius: 0;
+    padding-top: 10px;
+    box-sizing: content-box;
+  }
+
+  .ask-card__error {
+    padding-top: 8px;
+    color: var(--failure-readable);
+    font: 400 var(--type-small) / 1.45 var(--font-chrome);
+  }
+
+  .ask-card__actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 13px 13px 6px;
+  }
+
+  .ask-card__quiet,
+  .ask-card__send {
+    height: 34px;
+    flex: none;
+    border: 0;
+    border-radius: var(--radius);
+    padding: 0 13px;
+    cursor: pointer;
+    font: 500 var(--type-body) / 1 var(--font-chrome);
+    white-space: nowrap;
+    transition:
+      background-color var(--motion-fast) linear,
+      color var(--motion-fast) linear;
+  }
+
+  .ask-card__quiet {
+    background: transparent;
+    color: var(--text-muted);
+  }
+
+  .ask-card__quiet:hover:not(:disabled) {
+    background: var(--select-ground);
+    color: var(--ink);
+  }
+
+  .ask-card__send {
+    margin-left: auto;
+    background: var(--live);
+    padding: 0 18px;
+    color: var(--live-ink);
+  }
+
+  .ask-card__send:hover:not(:disabled) {
+    background: var(--live-hover);
+  }
+
+  .ask-card__send:disabled {
+    background: var(--select-ground);
+    color: var(--text-muted);
+    cursor: default;
+  }
+
+  @media (max-width: 760px) {
+    .ask-card[data-collapsed="false"] {
+      width: 100%;
+      max-height: calc(100dvh - 130px);
+      margin: 0;
+      border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+      background: var(--sheet);
+      box-shadow: var(--shadow-sheet);
+      animation-name: ask-rise;
+    }
+
+    .ask-card__foot {
+      padding-bottom: max(10px, env(safe-area-inset-bottom));
+    }
+
+    @keyframes ask-rise {
+      from {
+        transform: translateY(100%);
+      }
+    }
+
+    .ask-card[data-collapsed="true"] {
+      width: calc(100% - 48px);
+      margin-bottom: -18px;
+      padding-bottom: 12px;
+    }
+
+    [data-collapsed="false"] > .ask-card__head {
+      padding: 2px 20px 10px;
+    }
+
+    /* A long question has to scroll, so only the handle is left to pull the card by. */
+    .ask-card__head[data-long="false"],
+    .ask-card__grab {
+      touch-action: none;
+    }
+
+    .ask-card__grab {
+      position: sticky;
+      top: 0;
+      display: grid;
+      height: 24px;
+      flex: none;
+      place-items: center;
+      background: inherit;
+    }
+
+    .ask-card__grab::before {
+      width: 38px;
+      height: 4px;
+      border-radius: var(--radius);
+      background: var(--text-muted);
+      opacity: 0.6;
+      content: "";
+    }
+
+    .ask-card__question {
+      font-size: var(--type-section);
+    }
+
+    .ask-card__option {
+      border-radius: var(--radius-float);
+      padding: 12px;
+      font-size: var(--type-reading);
+    }
+
+    .ask-card__option-label {
+      font-size: var(--type-title);
+    }
+
+    .ask-card__control {
+      width: 20px;
+      height: 20px;
+    }
+
+    .ask-card__control[data-on="true"] {
+      border-width: 6px;
+    }
+
+    .ask-card__quiet {
+      height: 46px;
+    }
+
+    .ask-card__send {
+      height: 46px;
+      border-radius: var(--radius-float);
+      padding: 0 24px;
+    }
+  }
+}

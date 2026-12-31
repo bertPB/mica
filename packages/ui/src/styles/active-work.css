@@ -1,0 +1,347 @@
+/*
+ * Work that runs beside the conversation: a strip tucked behind the top of the reply box, and
+ * the panel that grows out of it.
+ */
+
+@layer components {
+  .active-work {
+    --strip-inset: 28px;
+    --strip-tuck: 12px;
+    position: relative;
+    display: flex;
+    width: calc(min(var(--reading-width), 100% - 2 * var(--reading-gutter)) - var(--strip-inset));
+    flex: none;
+    flex-direction: column;
+    margin: 0 auto calc(-1 * var(--strip-tuck));
+    animation: active-work-rise var(--motion-slide) var(--ease-spring);
+  }
+
+  /* Narrower again above a folded question, so the two read as a stack. */
+  .active-work:has(+ .ask-card[data-collapsed="true"]) {
+    --strip-inset: 56px;
+  }
+
+  .active-work + .ask-card {
+    position: relative;
+  }
+
+  .active-work[data-leaving] {
+    animation: active-work-sink var(--motion-pop) var(--ease-spring) 600ms both;
+  }
+
+  @keyframes active-work-rise {
+    from {
+      transform: translateY(100%);
+    }
+  }
+
+  @keyframes active-work-sink {
+    to {
+      transform: translateY(100%);
+    }
+  }
+
+  .active-work__strip {
+    display: flex;
+    min-width: 0;
+    min-height: calc(36px + var(--strip-tuck));
+    align-items: center;
+    gap: 10px;
+    border: 0;
+    border-radius: var(--radius-float) var(--radius-float) 0 0;
+    background: var(--surface-low);
+    padding: 0 15px var(--strip-tuck);
+    box-shadow: var(--shadow-panel);
+    color: var(--text-muted);
+    cursor: pointer;
+    font: 400 var(--type-body) / 1.4 var(--font-chrome);
+    font-variant-numeric: tabular-nums;
+    text-align: start;
+    transition: border-radius var(--motion-pop) var(--ease-spring);
+  }
+
+  .active-work__strip:hover {
+    color: var(--text-secondary);
+  }
+
+  /* The reply box covers the strip's foot, so a ring round the whole of it would be cut. */
+  .active-work__strip:focus-visible {
+    outline: none;
+  }
+
+  .active-work__strip:focus-visible > .active-work__caret {
+    border-radius: var(--radius-xs);
+    outline: 2px solid var(--live);
+    outline-offset: 2px;
+  }
+
+  .active-work__strip > * {
+    flex: none;
+  }
+
+  .active-work__strip > b {
+    min-width: 0;
+    flex: 0 1 auto;
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  .active-work__strip > b,
+  .active-work__detail {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .active-work__detail {
+    min-width: 0;
+    flex: 1 100 0;
+  }
+
+  .active-work__failed {
+    color: var(--failure-readable);
+  }
+
+  .active-work__caret {
+    width: 13px;
+    height: 13px;
+    transition: transform var(--motion-pop) var(--ease-spring);
+  }
+
+  .active-work__strip[aria-expanded="true"] > .active-work__caret {
+    transform: rotate(180deg);
+  }
+
+  /* The strip is the panel's foot while it is open, so together they are one sheet. */
+  .active-work__strip[aria-expanded="true"] {
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .active-work__panel {
+    position: absolute;
+    right: 0;
+    bottom: 100%;
+    left: 0;
+    border-radius: var(--radius-float) var(--radius-float) 0 0;
+    background: var(--surface-low);
+    box-shadow: var(--shadow-panel);
+    clip-path: inset(100% -12px 0);
+    visibility: hidden;
+    transition:
+      clip-path var(--motion-pop) var(--ease-spring),
+      visibility 0s var(--motion-pop);
+
+    --well: var(--well-card);
+  }
+
+  .active-work__panel[data-open="true"] {
+    clip-path: inset(-12px -12px 0);
+    visibility: visible;
+    transition:
+      clip-path var(--motion-move) var(--ease-spring),
+      visibility 0s;
+  }
+
+  .active-work__roster {
+    padding: 6px;
+  }
+
+  .active-work__panel > .active-work__roster {
+    max-height: min(56vh, 460px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-color: var(--rule-input) transparent;
+    scrollbar-width: thin;
+  }
+
+  .active-work__row {
+    display: flex;
+    align-items: flex-start;
+    border-radius: var(--radius);
+    padding-inline-end: 4px;
+    transition: background-color var(--motion-fast) linear;
+  }
+
+  .active-work__row:hover {
+    background: var(--select-ground);
+  }
+
+  .active-work__row > .work-row {
+    min-height: 34px;
+    padding: 7px 6px 7px 10px;
+    font-size: var(--type-body);
+    line-height: 20px;
+  }
+
+  .active-work__row > button.work-row {
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .active-work__row .work-row__glyph,
+  .active-work__row .work-row__caret,
+  .active-work__row .turn-fold__caret {
+    height: 20px;
+  }
+
+  .active-work__row .work-row__copy {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+
+  .active-work__row .work-row__label {
+    margin-inline-end: 4px;
+    color: var(--ink);
+  }
+
+  .active-work__row .work-row__label > a {
+    color: inherit;
+  }
+
+  .active-work__row .work-row--failed .work-row__copy {
+    color: var(--failure-readable);
+  }
+
+  .active-work__state {
+    margin-inline-end: 12px;
+  }
+
+  .active-work__slot {
+    display: grid;
+    width: 28px;
+    height: 34px;
+    flex: none;
+    place-items: center;
+  }
+
+  .active-work__slot .icon-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-sm);
+  }
+
+  .active-work__slot svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  .active-work__dismiss {
+    opacity: 0;
+  }
+
+  .active-work__row:hover .active-work__dismiss,
+  .active-work__dismiss:focus-visible {
+    opacity: 1;
+  }
+
+  /* What belongs to a line starts under its name. */
+  .active-work__inside,
+  .active-work__error {
+    margin: 0;
+    padding: 0 12px 6px 35px;
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.5 var(--font-chrome);
+    overflow-wrap: anywhere;
+  }
+
+  .active-work__inside > p {
+    padding-block: 2px;
+  }
+
+  .active-work__error {
+    color: var(--failure-readable);
+  }
+
+  .active-work__inside > .active-work__error {
+    padding-inline: 0;
+  }
+
+  .active-work__inside > .active-work__helper {
+    margin-inline: -10px -12px;
+  }
+
+  .active-work__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-block: 4px;
+  }
+
+  .active-work__done-head {
+    display: flex;
+    min-height: 30px;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 6px;
+    padding: 0 4px 0 10px;
+    color: var(--text-muted);
+    font: 500 var(--type-meta) / 1.3 var(--font-chrome);
+  }
+
+  .active-work__done:first-child > .active-work__done-head {
+    margin-top: 0;
+  }
+
+  .active-work__done .work-row__label {
+    color: var(--text-secondary);
+    font-weight: 400;
+  }
+
+  @media (pointer: coarse) {
+    .active-work__dismiss {
+      opacity: 1;
+    }
+  }
+
+  @media (max-width: 760px) {
+    .active-work {
+      --strip-tuck: 18px;
+      width: calc(100% - 48px);
+    }
+
+    .active-work:has(+ .ask-card[data-collapsed="true"]) {
+      width: calc(100% - 76px);
+    }
+
+    /* The question is a sheet over the whole screen there, and there is one thing to do. */
+    .active-work:has(+ .ask-card[data-collapsed="false"]) {
+      display: none;
+    }
+
+    .active-work__roster {
+      padding: 0 8px 12px;
+    }
+
+    .active-work__row > .work-row {
+      min-height: 48px;
+      padding-block: 13px;
+      font-size: var(--type-title);
+      line-height: 22px;
+    }
+
+    .active-work__row .work-row__glyph,
+    .active-work__row .work-row__caret,
+    .active-work__row .turn-fold__caret {
+      height: 22px;
+    }
+
+    .active-work__slot {
+      width: 44px;
+      height: 48px;
+    }
+
+    .active-work__slot .icon-btn {
+      width: 40px;
+      height: 40px;
+    }
+
+    .active-work__inside,
+    .active-work__error {
+      font-size: var(--type-reading);
+    }
+  }
+}

@@ -1,0 +1,68 @@
+/* What `⌘.` confirms: the effort it stepped to, over the reply box. */
+
+@layer components {
+  .effort-hud {
+    position: absolute;
+    bottom: calc(100% + 16px);
+    left: 50%;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    border-radius: var(--radius-float);
+    background: var(--raised);
+    box-shadow: var(--shadow-float);
+    padding: 9px 15px;
+    color: var(--ink);
+    font: 500 var(--type-small) / 1.35 var(--font-chrome);
+    white-space: nowrap;
+    pointer-events: none;
+    /* Also over a question, which hides the box it belongs to. */
+    visibility: visible;
+    transform: translateX(-50%);
+    animation: effort-hud-in var(--motion-pop) var(--ease-spring);
+  }
+
+  .effort-hud[data-ghost] {
+    opacity: 0;
+  }
+
+  @keyframes effort-hud-in {
+    from {
+      opacity: 0;
+      transform: translateX(-50%) translateY(3px);
+    }
+  }
+
+  .effort-hud__note {
+    color: var(--text-muted);
+    font-weight: 400;
+  }
+
+  .effort-mark {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 3px;
+  }
+
+  .effort-mark__square {
+    width: 7px;
+    height: 7px;
+    border: 1px solid var(--rule-input);
+    border-radius: var(--radius-mark);
+    transition:
+      background-color var(--motion-fast) linear,
+      border-color var(--motion-fast) linear;
+  }
+
+  .effort-mark__square[data-filled="true"] {
+    border-color: var(--text-muted);
+    background: var(--text-muted);
+  }
+
+  .effort-mark__square[data-lead="true"] {
+    border-color: var(--live);
+    background: var(--live);
+  }
+}

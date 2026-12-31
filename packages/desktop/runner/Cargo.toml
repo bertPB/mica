@@ -1,0 +1,38 @@
+[package]
+name = "mica-runner"
+version = "0.0.0"
+description = "Offers this Windows machine to mica without the desktop app"
+edition = "2021"
+rust-version = "1.82"
+publish = false
+
+[workspace]
+members = ["../pc"]
+
+[features]
+# Lets the tests run on Linux, where commands and dialogs are faked and the saved pairing is
+# not encrypted.
+fake-windows = []
+
+[build-dependencies]
+embed-manifest = "1.5"
+
+[dependencies]
+mica-pc = { path = "../pc", features = ["screen"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+time = { version = "0.3", features = ["formatting"] }
+tokio = { version = "1", features = ["net", "sync", "time", "rt", "macros"] }
+futures-util = { version = "0.3", features = ["sink"] }
+tokio-tungstenite = "0.28"
+
+[target.'cfg(windows)'.dependencies]
+# The system's certificate store, as in the desktop app.
+tokio-tungstenite = { version = "0.28", features = ["native-tls"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Security_Cryptography", "Win32_System_Console"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

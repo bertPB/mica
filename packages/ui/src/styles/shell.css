@@ -1,0 +1,1005 @@
+/*
+ * The shell: two layers.
+ *
+ * The ground holds the sidebar and the tool rail, which have no panel of their own. The
+ * chat and the side pane are sheets lying on it, separated from each other and from the
+ * window by gaps of ground, with a shadow for an edge and no line. This layering is the
+ * signature of the design language, so the gutters are structural and not decoration. On
+ * a narrow screen the sheet fills the window and gives them up.
+ */
+
+@layer components {
+  .chat-shell {
+    display: flex;
+    height: 100%;
+    min-width: 0;
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+    background: var(--ground);
+    /* Not `hidden`: focus in a pane that is still sliding in would scroll the shell to it. */
+    overflow: clip;
+  }
+
+  .chat-shell-frame {
+    display: contents;
+  }
+
+  .chat-shell-frame--desktop {
+    display: flex;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+    background: var(--ground);
+  }
+
+  .chat-shell-frame--desktop > .chat-shell {
+    height: auto;
+    min-height: 0;
+    flex: 1;
+  }
+
+  .desktop-header {
+    display: flex;
+    height: 40px;
+    min-height: 40px;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+    padding-inline: 20px 12px;
+    background: var(--ground);
+    color: var(--ink);
+    user-select: none;
+  }
+
+  .desktop-header[data-platform="windows"] {
+    padding-inline-end: 138px;
+  }
+
+  .desktop-header[data-platform="macos"] {
+    padding-inline-start: 80px;
+  }
+
+  .desktop-header__brand {
+    display: flex;
+    min-width: 0;
+    flex: none;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .desktop-header__brand > *,
+  .desktop-header__pc-work > span {
+    pointer-events: none;
+  }
+
+  .desktop-header__brand .brand-mark {
+    width: 18px;
+    height: 18px;
+  }
+
+  .desktop-header__brand-name {
+    overflow: hidden;
+    color: var(--ink);
+    font: 600 var(--type-reading) / 1 var(--font-display);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .desktop-header > .connection-menu {
+    margin-left: 0;
+  }
+
+  /* While this PC holds a grant: the running chip says work is in flight, Stop ends it here. */
+  .desktop-header__pc-work {
+    display: flex;
+    min-width: 0;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .desktop-header__pc-work-label {
+    flex: none;
+    color: var(--ink);
+    font: 500 var(--type-small) / 1.2 var(--font-chrome);
+    white-space: nowrap;
+  }
+
+  .desktop-header__pc-work-sessions {
+    min-width: 0;
+    max-width: 260px;
+    overflow: hidden;
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.2 var(--font-chrome);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .desktop-header__pc-work > .btn {
+    flex: none;
+    margin-left: 3px;
+  }
+
+  .desktop-header__drag-space {
+    min-width: 0;
+    min-height: 100%;
+    flex: 1 1 auto;
+  }
+
+  @media (min-width: 761px) {
+    .chat-shell-frame--desktop .chat-sidebar__brand {
+      display: none;
+    }
+
+    .chat-shell-frame--desktop .chat-shell__main,
+    .chat-shell-frame--desktop .chat-shell__pane {
+      margin-top: 0;
+    }
+
+    .chat-shell-frame--desktop .chat-shell__sidebar {
+      padding-top: 4px;
+    }
+
+    .chat-shell-frame--desktop .panel-rail {
+      padding-top: 1px;
+    }
+  }
+
+  /* One width, whatever the side pane does; only the reader's drag on its edge changes it. */
+  .chat-shell__sidebar {
+    position: relative;
+    display: flex;
+    width: var(--sidebar-width, 280px);
+    height: 100%;
+    flex: none;
+    flex-direction: column;
+    background: transparent;
+  }
+
+  /* The sheet the work lies on. */
+  .chat-shell__main {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+    overflow: hidden;
+    margin: 8px 8px 8px 0;
+    border-radius: var(--radius-panel);
+    background: var(--panel);
+    box-shadow: var(--shadow-panel);
+  }
+
+  .chat-shell__header {
+    display: flex;
+    height: 54px;
+    flex: none;
+    align-items: center;
+    gap: 12px;
+    padding: 0 14px 0 24px;
+    color: var(--ink);
+  }
+
+  /* The connection, under the header and above whatever surface is open, which starts lower. */
+  .chat-shell__notice {
+    flex: none;
+    margin: 0 12px 8px;
+  }
+
+  .chat-shell__header-title {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 11px;
+  }
+
+  .chat-shell__header-title-name {
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    color: var(--ink);
+    font: 600 var(--type-title) / 1.5 var(--font-display);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-shell__header-title-input {
+    width: 100%;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--ink);
+    font: 600 var(--type-title) / 1.5 var(--font-display);
+  }
+
+  .chat-shell__header-title-error {
+    margin: 0;
+    flex: none;
+    color: var(--failure-readable);
+    font: 400 var(--type-meta) / 1.4 var(--font-chrome);
+  }
+
+  /* Where the work is. In a tight header it gives way before the title does. */
+  .chat-shell__header-title-meta {
+    min-width: 0;
+    flex: 0 1000 auto;
+    margin: 0;
+    overflow: hidden;
+    color: var(--text-muted);
+    font: 400 var(--type-machine) / 1.5 var(--font-machine);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-shell__new-session-close {
+    display: grid;
+    width: 30px;
+    height: 30px;
+    flex: none;
+    margin-left: auto;
+    place-items: center;
+    border: 0;
+    border-radius: var(--radius);
+    padding: 0;
+    color: var(--text-muted);
+    transition:
+      background-color var(--motion-fast) var(--ease-enter),
+      color var(--motion-fast) var(--ease-enter);
+  }
+
+  .chat-shell__new-session-close > svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  .chat-shell__new-session-close:hover,
+  .chat-shell__new-session-close:focus-visible {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
+
+  .chat-shell__header-right {
+    display: flex;
+    min-width: 0;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+  }
+
+  .chat-shell__stats-chip {
+    display: flex;
+    min-height: 28px;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    padding: 0 6px;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition:
+      background-color var(--motion-fast) var(--ease-enter),
+      color var(--motion-fast) var(--ease-enter),
+      transform 80ms var(--ease-enter);
+  }
+
+  .chat-shell__stats-chip:hover,
+  .chat-shell__stats-chip:focus-visible,
+  .chat-shell__stats-chip[aria-expanded="true"] {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
+
+  .chat-shell__stats-chip:active {
+    transform: translateY(1px);
+  }
+
+  .chat-shell__stats-chip > svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .chat-shell__stats-context {
+    color: var(--rust-readable);
+    font: 400 var(--type-meta) / 1.2 var(--font-chrome);
+    white-space: nowrap;
+  }
+
+  /* A session whose tools run on a paired PC: which PC, and whether it can be reached. */
+  .pc-chip {
+    display: inline-flex;
+    min-height: 28px;
+    flex: none;
+    align-items: center;
+    gap: 7px;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    padding: 0 6px;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+      background-color var(--motion-fast) var(--ease-enter),
+      color var(--motion-fast) var(--ease-enter),
+      transform 80ms var(--ease-enter);
+  }
+
+  .pc-chip:hover,
+  .pc-chip:focus-visible,
+  .pc-chip[aria-expanded="true"] {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
+
+  .pc-chip:active {
+    transform: translateY(1px);
+  }
+
+  .pc-chip > svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .pc-chip__name {
+    font: 400 var(--type-small) / 1.2 var(--font-chrome);
+  }
+
+  .pc-chip > .status-dot {
+    margin-left: 2px;
+  }
+
+  .pc-chip__state {
+    color: var(--text-muted);
+    font: 400 var(--type-meta) / 1.2 var(--font-chrome);
+  }
+
+  .pc-chip[data-state="waiting"] .pc-chip__state {
+    color: var(--rust-readable);
+  }
+
+  .pc-chip[data-state="offline"] .pc-chip__state {
+    color: var(--failure-readable);
+  }
+
+  .popover.pc-popover {
+    width: 300px;
+    max-width: calc(100vw - 16px);
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .pc-popover__head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 16px 4px;
+  }
+
+  .pc-popover__title {
+    min-width: 0;
+    color: var(--ink);
+    font: 600 var(--type-body) / 1.3 var(--font-chrome);
+  }
+
+  .pc-popover__state {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 7px;
+    margin-left: auto;
+    color: var(--text-muted);
+    font: 400 var(--type-meta) / 1.2 var(--font-chrome);
+  }
+
+  .pc-popover__facts {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 7px 16px;
+    margin: 0;
+    padding: 8px 16px;
+  }
+
+  .pc-popover__facts > dt {
+    color: var(--text-muted);
+    font: 400 var(--type-meta) / 1.4 var(--font-chrome);
+  }
+
+  .pc-popover__facts > dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+    color: var(--text-secondary);
+    font: 400 var(--type-meta) / 1.4 var(--font-machine);
+  }
+
+  .pc-popover__text {
+    margin: 0;
+    padding: 8px 16px 4px;
+    color: var(--text-secondary);
+    font: 400 var(--type-small) / 1.45 var(--font-chrome);
+  }
+
+  .pc-popover__error {
+    margin: 0;
+    padding: 8px 16px 0;
+    color: var(--failure-readable);
+    font: 400 var(--type-meta) / 1.4 var(--font-chrome);
+  }
+
+  .pc-popover__foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+    padding: 8px 10px 10px 16px;
+  }
+
+  .chat-shell__header-menu {
+    position: relative;
+    flex: none;
+  }
+
+  .chat-shell__more-button {
+    display: grid;
+    width: 30px;
+    height: 30px;
+    cursor: pointer;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    place-items: center;
+    border-radius: var(--radius);
+    color: var(--text-muted);
+    transition:
+      background-color var(--motion-fast) var(--ease-enter),
+      color var(--motion-fast) var(--ease-enter);
+  }
+
+  .chat-shell__more-button:hover,
+  .chat-shell__more-button[aria-expanded="true"] {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
+
+  .chat-shell__more-button > svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  /* The chip names its own minimum, so the touch one is raised here. */
+  @media (pointer: coarse) {
+    .chat-shell__stats-chip {
+      min-height: 40px;
+    }
+  }
+
+  .chat-shell__menu-button,
+  .chat-shell__panes-button,
+  .chat-shell__scrim {
+    display: none;
+  }
+
+  /*
+   * The side pane is a second sheet, with its own gap of ground beside the chat.
+   *
+   * It slides out from under the rail at its full width, so what it holds never wraps again
+   * on the way, and the chat panel gives and takes the room frame by frame. The movement is
+   * keyed off `data-pane-motion`, which the shell only sets when the pane arrives from
+   * nothing or leaves altogether. Swapping files for the plan keeps the same box, so it must
+   * not replay the slide.
+   */
+  .chat-shell__pane {
+    display: flex;
+    width: var(--pane-width);
+    min-width: var(--pane-width);
+    height: auto;
+    min-height: 0;
+    flex: 0 0 var(--pane-width);
+    flex-direction: column;
+    overflow: hidden;
+    margin: 8px 8px 8px 0;
+    border-radius: var(--radius-panel);
+    background: var(--panel);
+    box-shadow: var(--shadow-panel);
+    transition: margin-right var(--motion-pane) var(--ease-spring);
+  }
+
+  .chat-shell__pane[data-pane-motion="entering"] {
+    @starting-style {
+      margin-right: calc(-1 * var(--pane-width));
+    }
+  }
+
+  /* Settings only hides it, so whatever it held is there again when Settings closes. */
+  .chat-shell__pane[data-pane-motion="leaving"],
+  .chat-shell--settings .chat-shell__pane {
+    margin-right: calc(-1 * var(--pane-width));
+    pointer-events: none;
+  }
+
+  /*
+   * The drag handle for the pane's width.
+   *
+   * No width of its own, so it costs no layout: `::before` fills the 8px gutter of
+   * ground that the chat panel's own margin already leaves, and `::after` draws a 2px
+   * hairline down the middle of it once the pointer is there. The grab area therefore
+   * never changes size under the pointer, and the handle follows the sliding edge on its
+   * own because it is the pane's flex sibling.
+   */
+  .chat-shell__pane-handle {
+    position: relative;
+    width: 0;
+    flex: none;
+    border: 0;
+    padding: 0;
+    background: none;
+    cursor: col-resize;
+    touch-action: none;
+  }
+
+  .chat-shell__pane-handle::before,
+  .chat-shell__pane-handle::after {
+    position: absolute;
+    inset-block: 8px;
+    content: "";
+  }
+
+  .chat-shell__pane-handle::before {
+    inset-inline: -8px 0;
+  }
+
+  .chat-shell__pane-handle::after {
+    inset-inline: -5px 3px;
+    border-radius: 999px;
+    pointer-events: none;
+  }
+
+  .chat-shell__pane-handle:hover::after,
+  .chat-shell__pane-handle:focus-visible::after,
+  .chat-shell__pane-handle--active::after {
+    background: var(--live);
+  }
+
+  .chat-shell__pane-handle:focus-visible {
+    outline: none;
+  }
+
+  /* Nothing to grab while the pane is on its way in or out: the edge is still moving. */
+  .chat-shell--pane-moving .chat-shell__pane-handle {
+    pointer-events: none;
+  }
+
+  /*
+   * A drag that starts on the handle must not select the transcript it passes over, and
+   * the cursor must not flicker back to a caret between pointer moves.
+   */
+  .chat-shell--pane-resizing {
+    cursor: col-resize;
+    user-select: none;
+  }
+
+  /*
+   * The sidebar's edge, built like the pane handle: no width of its own, a grab area
+   * over the edge of the sheet, and a hairline once the pointer is there. The list's
+   * scrollbar runs beside it, so the grab area leaves that alone.
+   */
+  .chat-shell__sidebar-handle {
+    position: relative;
+    z-index: 3;
+    width: 0;
+    flex: none;
+    cursor: col-resize;
+    touch-action: none;
+  }
+
+  .chat-shell__sidebar-handle::before,
+  .chat-shell__sidebar-handle::after {
+    position: absolute;
+    inset-block: 8px;
+    content: "";
+  }
+
+  .chat-shell__sidebar-handle::before {
+    inset-inline: -4px;
+  }
+
+  .chat-shell__sidebar-handle::after {
+    inset-inline: -1px;
+    border-radius: 999px;
+    pointer-events: none;
+  }
+
+  .chat-shell__sidebar-handle:hover::after,
+  .chat-shell__sidebar-handle:focus-visible::after,
+  .chat-shell__sidebar-handle--active::after {
+    background: var(--live);
+  }
+
+  .chat-shell__sidebar-handle:focus-visible {
+    outline: none;
+  }
+
+  .chat-pane__strip {
+    display: flex;
+    height: 54px;
+    flex: none;
+    align-items: center;
+    gap: 12px;
+    padding: 0 12px 0 20px;
+    color: var(--ink);
+  }
+
+  .chat-pane__heading {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    align-items: baseline;
+    gap: 10px;
+  }
+
+  .chat-pane__heading:last-child {
+    padding-right: 8px;
+  }
+
+  .chat-pane__heading:last-child > .chat-pane__context {
+    margin-left: auto;
+  }
+
+  .chat-pane__title {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ink);
+    font: 600 var(--type-head) / 1.5 var(--font-chrome);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Gives way long before the title does. */
+  .chat-pane__context {
+    min-width: 0;
+    flex-shrink: 1000;
+    overflow: hidden;
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.2 var(--font-chrome);
+    font-variant-numeric: tabular-nums;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-pane__strip-actions {
+    display: flex;
+    min-width: 0;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+  }
+
+  .chat-pane__close {
+    display: none;
+    min-height: 30px;
+    flex: none;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    padding: 0 6px;
+    background: transparent;
+    color: var(--text-muted);
+    font: 500 var(--type-meta) / 1.2 var(--font-chrome);
+  }
+
+  .chat-pane__close:hover,
+  .chat-pane__close:focus-visible {
+    background: var(--surface-2);
+    color: var(--ink);
+    outline: none;
+  }
+
+  .chat-pane__close > svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  /*
+   * The wait between approving a plan and the new session opening. It fills the panel,
+   * because nothing else is on screen and the reader is waiting on us.
+   */
+  .execution-transition {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 0 32px;
+    color: var(--text-muted);
+    font: 400 var(--type-body) / 1.5 var(--font-chrome);
+    text-align: center;
+  }
+
+  .execution-transition > h1 {
+    color: var(--ink);
+    font: 600 var(--type-title) / 1.5 var(--font-chrome);
+  }
+
+  @media (max-width: 760px) {
+    /* One surface at a time: the sheet gives up its gutters and fills the window. */
+    .chat-shell__main {
+      margin: 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
+
+    /*
+     * Under an edge-to-edge status bar the header reaches up behind it. On a phone it is
+     * an app bar: the drawer, a title that opens the session's sheet, the tools, and the
+     * overflow, each a round 44px target.
+     */
+    .chat-shell__header {
+      height: calc(56px + env(safe-area-inset-top));
+      gap: 0;
+      padding: env(safe-area-inset-top) 6px 0;
+      user-select: none;
+    }
+
+    .chat-shell__menu-button,
+    .chat-shell__panes-button,
+    .chat-shell__more-button {
+      display: inline-grid;
+      width: 44px;
+      height: 44px;
+      min-height: 44px;
+      flex: none;
+      place-items: center;
+      border: 0;
+      border-radius: var(--radius-float);
+      padding: 0;
+      background: transparent;
+      color: var(--text-secondary);
+      transition: background-color var(--motion-fast) linear;
+    }
+
+    .chat-shell__menu-button > svg,
+    .chat-shell__panes-button > svg,
+    .chat-shell__more-button > svg {
+      width: 21px;
+      height: 21px;
+    }
+
+    .chat-shell__menu-button:active,
+    .chat-shell__panes-button:active,
+    .chat-shell__more-button:active,
+    .chat-shell__header-title--button:active {
+      background: var(--layer);
+    }
+
+    /* The mark and the title share a line, and where the work is runs under both. */
+    .chat-shell__header-title {
+      display: grid;
+      order: 1;
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 0;
+      padding-inline: 6px;
+    }
+
+    .chat-shell__header-title--button {
+      border: 0;
+      border-radius: var(--radius-float);
+      padding: 5px 6px;
+      background: transparent;
+      color: inherit;
+      text-align: left;
+      transition: background-color var(--motion-fast) linear;
+    }
+
+    .chat-shell__header-title > .place-mark {
+      margin-right: 8px;
+    }
+
+    .chat-shell__header-title-name,
+    .chat-shell__header-title-input {
+      grid-column: 2;
+      font: 600 var(--type-head) / 1.3 var(--font-chrome);
+    }
+
+    .chat-shell__header-title-meta,
+    .chat-shell__header-title-error {
+      grid-column: 1 / -1;
+    }
+
+    .chat-shell__panes-button {
+      order: 3;
+      margin-left: auto;
+    }
+
+    .chat-shell__header-title ~ .chat-shell__panes-button {
+      margin-left: 0;
+    }
+
+    .chat-shell__header-menu {
+      order: 4;
+    }
+
+    /* The same round 44px target as Tools; the glyph and its corner dot carry the state. */
+    .pc-chip {
+      position: relative;
+      order: 2;
+      width: 44px;
+      height: 44px;
+      justify-content: center;
+      border: 0;
+      border-radius: var(--radius-float);
+      padding: 0;
+    }
+
+    .pc-chip:hover,
+    .pc-chip[aria-expanded="true"],
+    .pc-chip:active {
+      background: var(--layer);
+    }
+
+    .pc-chip > svg {
+      width: 22px;
+      height: 22px;
+      color: var(--text-secondary);
+    }
+
+    .pc-chip__name,
+    .pc-chip__state {
+      display: none;
+    }
+
+    .pc-chip > .status-dot {
+      position: absolute;
+      top: 11px;
+      right: 9px;
+      margin: 0;
+      box-shadow: 0 0 0 2px var(--panel);
+    }
+
+    .popover-sheet.pc-popover .pc-popover__head {
+      padding: 4px 20px 12px;
+    }
+
+    .popover-sheet.pc-popover .pc-popover__facts,
+    .popover-sheet.pc-popover .pc-popover__text,
+    .popover-sheet.pc-popover .pc-popover__error {
+      padding-inline: 20px;
+    }
+
+    .popover-sheet.pc-popover .pc-popover__foot {
+      padding: 12px 20px 8px;
+    }
+
+    .chat-shell__new-session-close {
+      order: 5;
+      width: 44px;
+      height: 44px;
+      border-radius: var(--radius-float);
+    }
+
+    .chat-shell__sidebar {
+      position: fixed;
+      inset: 0 auto 0 0;
+      z-index: 50;
+      transform: translateX(-100%);
+      visibility: hidden;
+      background: var(--ground);
+      box-shadow: var(--shadow-float);
+      touch-action: manipulation;
+      transition:
+        transform var(--motion-move) var(--ease-spring),
+        visibility var(--motion-move) var(--ease-spring);
+    }
+
+    .chat-shell__sidebar--open {
+      transform: translateX(0);
+      visibility: visible;
+    }
+
+    .chat-shell__scrim {
+      display: block;
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      width: 100%;
+      border: 0;
+      padding: 0;
+      background: var(--scrim);
+      opacity: var(--drawer-progress, 0);
+      transition: opacity var(--motion-move) var(--ease-spring);
+    }
+
+    .chat-shell__scrim:not([inert]) {
+      opacity: var(--drawer-progress, 1);
+    }
+
+    /* What a finger moves stays under it. */
+    .chat-shell[data-swiping] :is(.chat-shell__sidebar, .chat-shell__scrim, .chat-shell__pane) {
+      transition: none;
+    }
+
+    /* Its children join the header's own row, so `order` can put tools between them. */
+    .chat-shell__header-right {
+      display: contents;
+    }
+
+    .chat-shell__header-right > .services-mark {
+      display: none;
+    }
+
+    /* The pane is a full-window sheet; its app bar leads with a back arrow. */
+    .chat-shell__pane {
+      position: fixed;
+      inset: 0;
+      z-index: 45;
+      width: auto;
+      min-width: 0;
+      flex: none;
+      margin: 0;
+      border-radius: 0;
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+      background: var(--panel);
+      box-shadow: var(--shadow-float);
+      transition: transform var(--motion-pane) var(--ease-spring);
+    }
+
+    .chat-shell__pane[data-pane-motion="entering"] {
+      @starting-style {
+        margin: 0;
+        transform: translateX(100%);
+      }
+    }
+
+    .chat-shell__pane[data-pane-motion="leaving"] {
+      margin: 0;
+      transform: translateX(100%);
+    }
+
+    .chat-pane__strip {
+      height: 56px;
+      gap: 0;
+      padding: 0 6px;
+      user-select: none;
+    }
+
+    .chat-pane__heading {
+      padding-inline: 6px;
+    }
+
+    .chat-pane__close {
+      display: inline-grid;
+      width: 44px;
+      height: 44px;
+      min-height: 44px;
+      flex: none;
+      place-items: center;
+      border: 0;
+      border-radius: var(--radius-float);
+      padding: 0;
+      color: var(--text-secondary);
+      transition: background-color var(--motion-fast) linear;
+    }
+
+    .chat-pane__close > svg {
+      width: 22px;
+      height: 22px;
+    }
+
+    .chat-pane__close:active {
+      background: var(--layer);
+    }
+    /* A full-window sheet and a drawer have no edge to drag. */
+    .chat-shell__pane-handle,
+    .chat-shell__sidebar-handle {
+      display: none;
+    }
+  }
+}

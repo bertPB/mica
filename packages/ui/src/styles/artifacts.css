@@ -1,0 +1,389 @@
+@layer components {
+  .artifacts-panel {
+    min-width: 0;
+  }
+
+  /* The native select keeps its menu; only the closed control is redrawn. */
+  .artifacts-panel__version {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+  }
+
+  .artifacts-panel__version select {
+    appearance: none;
+    height: 28px;
+    border: 0;
+    border-radius: var(--radius);
+    padding: 0 26px 0 10px;
+    background: var(--select-ground);
+    color: var(--ink);
+    font: 500 var(--type-small) / 1 var(--font-chrome);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: background-color var(--motion-fast) var(--ease-enter);
+  }
+
+  .artifacts-panel__version select:hover {
+    background: var(--layer);
+  }
+
+  .artifacts-panel__version > svg {
+    position: absolute;
+    right: 9px;
+    width: 10px;
+    height: 10px;
+    color: var(--text-muted);
+    pointer-events: none;
+  }
+
+  /*
+   * The document scrolls on its own, so a hairline is where the controls above and below
+   * it meet it.
+   */
+  .artifacts-panel__variations {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding: 0 12px 10px 20px;
+    border-bottom: 1px solid var(--rule-subtle);
+  }
+
+  .artifacts-panel__variations .segmented-control {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .artifacts-panel__variations .segmented-control__cell {
+    flex: none;
+    padding: 4px 12px;
+  }
+
+  .artifacts-panel__variations .btn {
+    margin-left: auto;
+  }
+
+  .artifacts-panel__preview {
+    width: 100%;
+    min-height: 0;
+    flex: 1;
+    border: 0;
+    background: var(--surface);
+  }
+
+  .artifacts-panel__drawer {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    max-height: 40%;
+    overflow-y: auto;
+    padding: 12px 12px 4px 20px;
+    border-top: 1px solid var(--rule-subtle);
+    color: var(--text-secondary);
+    font: 400 var(--type-small) / 1.5 var(--font-chrome);
+  }
+
+  .artifacts-panel__drawer p {
+    margin: 0;
+  }
+
+  .artifacts-panel__drawer > .field {
+    width: 100%;
+  }
+
+  .artifacts-panel__drawer textarea {
+    min-height: 76px;
+    resize: vertical;
+    font: inherit;
+    color: var(--ink);
+  }
+
+  .artifacts-panel__share {
+    display: flex;
+    width: 100%;
+    min-height: 34px;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .artifacts-panel__share-version {
+    flex: 1;
+    color: var(--ink);
+  }
+
+  .artifacts-panel__share-age {
+    margin-right: 6px;
+    color: var(--text-muted);
+    font-size: var(--type-meta);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* A notice that does not fit beside the buttons gets a line above them. */
+  .artifacts-panel__toolbar {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 8px 12px 8px 20px;
+    border-top: 1px solid var(--rule-subtle);
+  }
+
+  .artifacts-panel__drawer + .artifacts-panel__toolbar {
+    border-top: 0;
+  }
+
+  .artifacts-panel__toolbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: auto;
+  }
+
+  .artifacts-panel__toolbar .btn[aria-expanded="true"] {
+    background: var(--select-ground);
+    color: var(--ink);
+  }
+
+  .artifacts-panel__toolbar-notice {
+    margin: 0;
+    color: var(--text-muted);
+    font: 400 var(--type-meta) / 1.3 var(--font-chrome);
+  }
+
+  .artifacts-panel__check {
+    color: var(--ink);
+    animation: turn-fold-glyph-in var(--motion-pop) var(--ease-spring);
+  }
+
+  .artifacts-panel__toolbar-rule {
+    width: 1px;
+    height: 16px;
+    margin: 0 6px;
+    background: var(--rule-subtle);
+  }
+
+  .artifacts-panel__error,
+  .artifacts-panel__notice {
+    margin: 0;
+    padding: 4px 20px 8px;
+    color: var(--text-secondary);
+    font: 400 var(--type-small) / 1.5 var(--font-chrome);
+  }
+
+  .artifacts-panel__error {
+    color: var(--failure-readable);
+  }
+
+  /*
+   * Each card renders its artifact at four times the card's size and scales it down,
+   * so a page laid out for a desktop window keeps that layout in the thumbnail.
+   */
+  .artifacts-catalog {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    align-content: start;
+    gap: 20px 16px;
+    min-height: 0;
+    flex: 1;
+    overflow-y: auto;
+    padding: 4px 20px 24px;
+  }
+
+  .artifacts-catalog__card {
+    position: relative;
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 8px;
+    transition: opacity var(--motion-fast) linear;
+  }
+
+  .artifacts-catalog__card[data-pending="true"] {
+    opacity: 0.55;
+  }
+
+  .artifacts-catalog__thumb {
+    position: relative;
+    overflow: hidden;
+    aspect-ratio: 16 / 10;
+    border-radius: var(--radius);
+    background: var(--surface-2);
+    box-shadow: var(--shadow-chip);
+  }
+
+  /* The pointer's tint, laid over the page in the thumbnail rather than an edge around it. */
+  .artifacts-catalog__thumb::after {
+    position: absolute;
+    inset: 0;
+    background: transparent;
+    content: "";
+    transition: background-color var(--motion-fast) linear;
+  }
+
+  .artifacts-catalog__card:hover
+    .artifacts-catalog__thumb:not(.artifacts-catalog__thumb--missing)::after {
+    background: var(--select-ground);
+  }
+
+  .artifacts-catalog__thumb iframe {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 400%;
+    height: 400%;
+    border: 0;
+    background: var(--surface);
+    opacity: 0;
+    pointer-events: none;
+    transform: scale(0.25);
+    transform-origin: 0 0;
+    transition: opacity var(--motion-slide) var(--ease-enter);
+  }
+
+  .artifacts-catalog__thumb iframe[data-ready="true"] {
+    opacity: 1;
+  }
+
+  .artifacts-catalog__thumb--missing {
+    display: grid;
+    place-items: center;
+    color: var(--text-muted);
+    font: 400 var(--type-meta) / 1.3 var(--font-chrome);
+  }
+
+  .artifacts-catalog__type {
+    position: absolute;
+    bottom: 7px;
+    left: 7px;
+    border-radius: var(--radius-sm);
+    padding: 2px 6px;
+    background: var(--raised);
+    box-shadow: var(--shadow-chip);
+    color: var(--text-muted);
+    font: 500 var(--type-meta) / 1.3 var(--font-chrome);
+  }
+
+  .artifacts-catalog__card:has(.artifacts-catalog__open:focus-visible) .artifacts-catalog__thumb {
+    outline: 2px solid var(--live);
+    outline-offset: 2px;
+  }
+
+  .artifacts-catalog__caption {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 2px;
+    padding: 0 2px;
+  }
+
+  .artifacts-catalog__open {
+    overflow: hidden;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--ink);
+    font: 500 var(--type-body) / 1.35 var(--font-chrome);
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .artifacts-catalog__open:focus-visible {
+    outline: none;
+  }
+
+  .artifacts-catalog__open:disabled {
+    color: var(--text-muted);
+  }
+
+  .artifacts-catalog__title {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .artifacts-catalog__title > .artifacts-catalog__open {
+    min-width: 0;
+    flex: 1;
+  }
+
+  /* Above the title's stretched target, and no taller than the title's own line. */
+  .artifacts-catalog__delete {
+    position: relative;
+    z-index: 1;
+    margin-block: -3px;
+  }
+
+  @media (hover: hover) {
+    .artifacts-catalog__delete {
+      opacity: 0;
+    }
+
+    .artifacts-catalog__card:is(:hover, :focus-within) .artifacts-catalog__delete {
+      opacity: 1;
+    }
+  }
+
+  /* The title is the control, stretched over the card so the thumbnail opens it too. */
+  .artifacts-catalog__open::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+  }
+
+  .artifacts-catalog__meta {
+    display: flex;
+    min-width: 0;
+    align-items: baseline;
+    gap: 8px;
+    color: var(--text-muted);
+    font: 400 var(--type-meta) / 1.3 var(--font-chrome);
+  }
+
+  .artifacts-catalog__session {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .artifacts-catalog__when {
+    flex: none;
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .turn-artifact-card {
+    width: min(100%, 16rem);
+    margin-block: 8px;
+  }
+
+  @media (max-width: 760px) {
+    .artifacts-catalog {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px 12px;
+      padding: 4px 16px 24px;
+    }
+  }
+
+  /* The title is stretched over the whole card, which is already a finger's size. */
+  @media (pointer: coarse) {
+    .artifacts-catalog__open {
+      min-width: 0;
+      min-height: 0;
+    }
+
+    .artifacts-catalog__delete {
+      margin-block: -12px;
+      margin-inline-end: -12px;
+    }
+  }
+}

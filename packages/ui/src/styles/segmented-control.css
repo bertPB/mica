@@ -1,0 +1,38 @@
+@layer components {
+  .segmented-control {
+    display: flex;
+    width: max-content;
+    align-items: stretch;
+    padding: 3px;
+    border-radius: var(--radius);
+    background: var(--surface-2);
+  }
+
+  .segmented-control__cell {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 28px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    padding: 0 12px;
+    background: transparent;
+    color: var(--text-muted);
+    font: 400 var(--type-body) / 1 var(--font-chrome);
+    text-align: center;
+    white-space: nowrap;
+    transition: color var(--motion-fast) var(--ease-enter);
+  }
+
+  .segmented-control__cell:hover:not(:disabled) {
+    color: var(--ink);
+  }
+
+  .segmented-control__cell[data-selected="true"] {
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  .segmented-control__cell:disabled {
+    color: var(--text-quiet);
+  }
+}
