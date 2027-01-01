@@ -1,7 +1,7 @@
 [package]
 name = "mica-runner"
 version = "0.0.0"
-description = "Offers this Windows machine to mica without the desktop app"
+description = "Runs the work of mica's agents on this Windows PC"
 edition = "2021"
 rust-version = "1.82"
 publish = false
@@ -16,6 +16,7 @@ fake-windows = []
 
 [build-dependencies]
 embed-manifest = "1.5"
+winresource = "0.1"
 
 [dependencies]
 mica-pc = { path = "../pc", features = ["screen"] }
@@ -30,7 +31,7 @@ tokio-tungstenite = "0.28"
 [target.'cfg(windows)'.dependencies]
 # The system's certificate store, as in the desktop app.
 tokio-tungstenite = { version = "0.28", features = ["native-tls"] }
-windows-sys = { version = "0.61.2", features = ["Win32_Security_Cryptography", "Win32_System_Console"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Console", "Win32_System_Threading"] }
 
 [profile.release]
 codegen-units = 1

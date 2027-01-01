@@ -129,7 +129,8 @@ class Sessions {
 			this.preparing = true;
 			await this.ready;
 		},
-		cancelWorkspaceContinuation: () => false,
+		isRecovering: () => false,
+		cancelContinuation: () => false,
 		detach: async (id: string) => {
 			if (!this.supervisor.isBusy(id)) this.detached.push(id);
 		},

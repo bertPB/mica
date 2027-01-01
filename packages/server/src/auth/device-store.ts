@@ -199,7 +199,11 @@ export class DeviceAuthStore {
 			initializeDatabase(db);
 			// Without a new schema version, because an older server refuses to start with one. About
 			// credentials and not devices, so that pairing again always gives full access.
-			db.exec("CREATE TABLE IF NOT EXISTS pc_only_credentials (token_hash TEXT PRIMARY KEY)");
+			db.exec(`
+				CREATE TABLE IF NOT EXISTS pc_only_credentials (token_hash TEXT PRIMARY KEY);
+				CREATE TABLE IF NOT EXISTS pc_runners (device_id TEXT PRIMARY KEY, pc_id TEXT NOT NULL UNIQUE);
+				CREATE TABLE IF NOT EXISTS pc_runner_codes (code_hash TEXT PRIMARY KEY, pc_id TEXT NOT NULL);
+			`);
 			try {
 				chmodSync(authDbPath, 0o600);
 			} catch {
@@ -224,6 +228,22 @@ export class DeviceAuthStore {
 		) {
 			throw new RangeError("That device is no longer paired");
 		}
+		return this.issueCode(deviceId);
+	}
+
+	/**
+	 * For the `mica-runner` that the app of device `pcId` sets up. It gets a device of its own,
+	 * limited from the start, and offers the PC under `pcId`, which conversations and projects
+	 * already refer to. Pairing again keeps that device.
+	 */
+	createRunnerPairingCode(pcId: string): { code: string; expiresAt: number } {
+		const runner = this.db
+			.query("SELECT id FROM devices JOIN pc_runners ON device_id = id WHERE pc_id = ?")
+			.get(pcId) as Pick<DeviceRow, "id"> | null;
+		return this.issueCode(runner?.id, pcId);
+	}
+
+	private issueCode(deviceId?: string, pcId?: string): { code: string; expiresAt: number } {
 		const code = randomPairingCode();
 		const expiresAt = Date.now() + PAIRING_CODE_TTL_MS;
 		const codeHash = sha256(code);
@@ -232,6 +252,11 @@ export class DeviceAuthStore {
 			this.db
 				.query("INSERT INTO pairing_codes (code_hash, expires_at, device_id) VALUES (?, ?, ?)")
 				.run(codeHash, expiresAt, deviceId ?? null);
+			this.db.query("DELETE FROM pc_runner_codes").run();
+			if (pcId)
+				this.db
+					.query("INSERT INTO pc_runner_codes (code_hash, pc_id) VALUES (?, ?)")
+					.run(codeHash, pcId);
 		})();
 		return { code, expiresAt };
 	}
@@ -275,6 +300,15 @@ export class DeviceAuthStore {
 				)
 				.run(id, name, secretHash, createdAt);
 			this.db.query("DELETE FROM pairing_codes").run();
+			const runnerOf = this.db
+				.query("DELETE FROM pc_runner_codes WHERE code_hash = ? RETURNING pc_id")
+				.get(codeHash) as { pc_id: string } | null;
+			if (runnerOf) {
+				this.limitToPc(id);
+				this.db
+					.query("INSERT OR REPLACE INTO pc_runners (device_id, pc_id) VALUES (?, ?)")
+					.run(id, runnerOf.pc_id);
+			}
 			return {
 				ok: true,
 				device: { id, name, createdAt },
@@ -319,9 +353,24 @@ export class DeviceAuthStore {
 		return this.identity(row);
 	}
 
+	/** The PC that a device offers: the app's for a runner that an app set up, otherwise its own. */
+	pcOf({ id, name }: DeviceIdentity): Pick<DeviceIdentity, "id" | "name"> {
+		const app = this.db
+			.query(
+				"SELECT pc_id AS id, name FROM pc_runners LEFT JOIN devices ON id = pc_id WHERE device_id = ?",
+			)
+			.get(id) as { id: string; name: string | null } | null;
+		return app ? { id: app.id, name: app.name ?? name } : { id, name };
+	}
+
+	/** An app and its runner are one entry, the app's. */
 	listDevices(): DeviceIdentity[] {
 		const rows = this.db
-			.query(`SELECT ${DEVICE_COLUMNS} FROM devices ORDER BY created_at ASC, rowid ASC`)
+			.query(
+				`SELECT ${DEVICE_COLUMNS} FROM devices WHERE id NOT IN
+					(SELECT device_id FROM pc_runners WHERE pc_id IN (SELECT id FROM devices))
+				ORDER BY created_at ASC, rowid ASC`,
+			)
 			.all() as DeviceRow[];
 		return rows.map((row) => this.identity(row));
 	}
@@ -335,9 +384,15 @@ export class DeviceAuthStore {
 			.run(id);
 	}
 
+	/** Together with the runner that offers this device's PC. */
 	revokeDevice(id: string): boolean {
-		const result = this.db.query("DELETE FROM devices WHERE id = ?").run(id);
-		return result.changes > 0;
+		return this.db.transaction(() => {
+			this.db
+				.query("DELETE FROM devices WHERE id = (SELECT device_id FROM pc_runners WHERE pc_id = ?)")
+				.run(id);
+			this.db.query("DELETE FROM pc_runners WHERE pc_id = ? OR device_id = ?").run(id, id);
+			return this.db.query("DELETE FROM devices WHERE id = ?").run(id).changes > 0;
+		})();
 	}
 
 	/** Resolves once the last-seen times recorded so far are on disk. */

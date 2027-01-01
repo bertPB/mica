@@ -410,6 +410,22 @@ const GitCommitSchema = z.object({
 	message: z.string().min(1),
 });
 
+/** Read the name and email address of commits made on the server. */
+const GetGitIdentitySchema = z.object({ command: z.literal("getGitIdentity") });
+
+/** Write them to git's global configuration, and answer what is then in effect. */
+const SetGitIdentitySchema = z.object({
+	command: z.literal("setGitIdentity"),
+	name: z.string(),
+	email: z.string(),
+});
+
+/** Each answers the `GitHubLogin` of the server's user that is then in effect. */
+const GetGitHubLoginSchema = z.object({ command: z.literal("getGitHubLogin") });
+const StartGitHubSignInSchema = z.object({ command: z.literal("startGitHubSignIn") });
+const CancelGitHubSignInSchema = z.object({ command: z.literal("cancelGitHubSignIn") });
+const SignOutOfGitHubSchema = z.object({ command: z.literal("signOutOfGitHub") });
+
 /** Fetch the current branch's remote so the ahead and behind counts are fresh. */
 const GitFetchSchema = z.object({
 	command: z.literal("gitFetch"),
@@ -1087,6 +1103,15 @@ const CreatePairingCodeSchema = z.object({
 	deviceId: z.string().min(1).optional(),
 });
 
+/**
+ * A code for the `mica-runner` that the calling desktop app sets up on its PC. The runner then offers
+ * that PC under the app's device id. A command of its own, so that an older server refuses it
+ * instead of pairing the PC a second time.
+ */
+const CreateRunnerPairingCodeSchema = z.object({
+	command: z.literal("createRunnerPairingCode"),
+});
+
 /** List paired devices for management when the server host is out of reach in a container. */
 const ListDevicesSchema = z.object({
 	command: z.literal("listDevices"),
@@ -1319,6 +1344,12 @@ export const ClientCommandSchema = z.discriminatedUnion("command", [
 	GitUnstageSchema,
 	GitDiscardSchema,
 	GitCommitSchema,
+	GetGitIdentitySchema,
+	SetGitIdentitySchema,
+	GetGitHubLoginSchema,
+	StartGitHubSignInSchema,
+	CancelGitHubSignInSchema,
+	SignOutOfGitHubSchema,
 	GitFetchSchema,
 	GitPullSchema,
 	GitPushSchema,
@@ -1403,6 +1434,7 @@ export const ClientCommandSchema = z.discriminatedUnion("command", [
 	SetHiddenModelsSchema,
 	SetSessionFoldersSchema,
 	CreatePairingCodeSchema,
+	CreateRunnerPairingCodeSchema,
 	ListDevicesSchema,
 	RevokeDeviceSchema,
 	ListTerminalsSchema,

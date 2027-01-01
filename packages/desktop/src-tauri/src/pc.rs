@@ -1,9 +1,13 @@
-//! The bundled page's commands for work on this PC. `mica-pc` does the work.
+//! The bundled page's commands for work on this PC. `mica-runner` does that work, with or without this
+//! window. What the page may ask of it is the list in `runner/src/app.rs`.
 
-use mica_pc::{Approval, GrantRequest, RunRequest, Settings};
-use serde_json::{json, Value};
+use std::io::Write;
+use std::process::Stdio;
 
-fn guard(window: &tauri::WebviewWindow) -> Result<(), String> {
+use serde_json::Value;
+use tauri::Manager;
+
+pub(crate) fn guard(window: &tauri::WebviewWindow) -> Result<(), String> {
 	super::require_bundled(window)?;
 	if cfg!(windows) {
 		Ok(())
@@ -13,76 +17,56 @@ fn guard(window: &tauri::WebviewWindow) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn owner(window: &tauri::WebviewWindow) -> Result<isize, String> {
+pub(crate) fn owner(window: &tauri::WebviewWindow) -> Result<isize, String> {
 	Ok(window.hwnd().map_err(|_| "Cannot identify the main window")?.0 as isize)
 }
 
 #[cfg(not(windows))]
-fn owner(_: &tauri::WebviewWindow) -> Result<isize, String> {
+pub(crate) fn owner(_: &tauri::WebviewWindow) -> Result<isize, String> {
 	Ok(0)
 }
 
 #[tauri::command]
-pub(crate) fn pc_state(window: tauri::WebviewWindow) -> Result<Value, String> {
+pub(crate) async fn pc_runner(window: tauri::WebviewWindow, request: Value) -> Result<Value, String> {
 	guard(&window)?;
-	mica_pc::state()
-}
-
-#[tauri::command]
-pub(crate) fn pc_set_settings(
-	window: tauri::WebviewWindow,
-	settings: Settings,
-) -> Result<Value, String> {
-	guard(&window)?;
-	mica_pc::set_settings(settings)
-}
-
-#[tauri::command]
-pub(crate) async fn pc_request_grant(
-	window: tauri::WebviewWindow,
-	request: GrantRequest,
-) -> Result<bool, String> {
-	guard(&window)?;
-	let owner = owner(&window)?;
-	let Some(pending) = mica_pc::request_grant(request)? else { return Ok(false) };
-	tauri::async_runtime::spawn_blocking(move || pending.resolve(Approval::Ask { owner }))
+	tauri::async_runtime::spawn_blocking(move || ask_runner(&request))
 		.await
-		.map_err(|_| "The approval dialog failed".to_owned())
+		.map_err(|_| "The request to mica-runner failed".to_owned())?
 }
 
-#[tauri::command]
-pub(crate) fn pc_end_grant(
-	window: tauri::WebviewWindow,
-	session_id: String,
-	grant_id: String,
-) -> Result<(), String> {
-	guard(&window)?;
-	mica_pc::end_grant(&session_id, &grant_id)
+/// It uses the same store as the one that works here, which may not be installed yet.
+pub(crate) fn bundled_runner() -> Result<std::path::PathBuf, String> {
+	let own = std::env::current_exe().map_err(|error| format!("Cannot find mica-runner: {error}"))?;
+	Ok(own.with_file_name("mica-runner.exe"))
 }
 
-#[tauri::command]
-pub(crate) async fn pc_run(
-	window: tauri::WebviewWindow,
-	request: RunRequest,
-	on_output: tauri::ipc::Channel<String>,
-) -> Result<Value, String> {
-	guard(&window)?;
-	let run = match mica_pc::begin_run(request)? {
-		Ok(run) => run,
-		Err(result) => return Ok(result),
-	};
-	let worker = tauri::async_runtime::spawn_blocking(move || {
-		run.execute(|chunk| {
-			let _ = on_output.send(chunk);
-		})
-	});
-	Ok(worker.await.unwrap_or_else(|_| json!({ "status": "failed" })))
+/// Through standard input, because a pairing code must not be on a command line.
+pub(crate) fn ask_runner(request: &Value) -> Result<Value, String> {
+	let failed = |error: std::io::Error| format!("Cannot start mica-runner: {error}");
+	let program = bundled_runner()?;
+	let mut child = crate::local::hidden(&program)
+		.arg("app")
+		.stdin(Stdio::piped())
+		.stdout(Stdio::piped())
+		.stderr(Stdio::null())
+		.spawn()
+		.map_err(failed)?;
+	child.stdin.take().expect("piped").write_all(request.to_string().as_bytes()).map_err(failed)?;
+	let output = child.wait_with_output().map_err(failed)?;
+	serde_json::from_slice(&output.stdout)
+		.map_err(|_| format!("mica-runner gave no answer ({})", output.status))
 }
 
+/// What the app saved while it did this work itself. Never written, so that an older app finds it again.
 #[tauri::command]
-pub(crate) fn pc_cancel(window: tauri::WebviewWindow, request_id: String) -> Result<(), String> {
+pub(crate) fn pc_old_settings(window: tauri::WebviewWindow) -> Result<Option<Value>, String> {
 	guard(&window)?;
-	mica_pc::cancel(&request_id)
+	let folder = window.path().app_config_dir().map_err(|error| error.to_string())?;
+	match std::fs::read(folder.join("pc.json")) {
+		Ok(bytes) => serde_json::from_slice(&bytes).map(Some).map_err(|error| error.to_string()),
+		Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+		Err(error) => Err(error.to_string()),
+	}
 }
 
 #[tauri::command]

@@ -233,18 +233,21 @@ function ToolResultBody({ message }: { message: Extract<ChatMessage, { role: "to
 	return <pre className="message-view__tool-output">{text}</pre>;
 }
 
+// Shared, because making one is slow and a streaming answer asks for the time on every draw.
+const TIME = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const DAY = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+const DAY_AND_YEAR = new Intl.DateTimeFormat(undefined, {
+	month: "short",
+	day: "numeric",
+	year: "numeric",
+});
+
 export function messageTime(timestamp: number, now = new Date()): string {
 	const date = new Date(timestamp);
-	const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(
-		date,
-	);
+	const time = TIME.format(date);
 	if (date.toDateString() === now.toDateString()) return time;
-	const day = new Intl.DateTimeFormat(undefined, {
-		month: "short",
-		day: "numeric",
-		...(date.getFullYear() !== now.getFullYear() ? { year: "numeric" as const } : {}),
-	}).format(date);
-	return `${day}, ${time}`;
+	const day = date.getFullYear() === now.getFullYear() ? DAY : DAY_AND_YEAR;
+	return `${day.format(date)}, ${time}`;
 }
 
 export const MessageView = memo(function MessageView({

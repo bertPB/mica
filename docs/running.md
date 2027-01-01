@@ -75,8 +75,8 @@ no base-path support.
 Binding to anything but loopback exposes the API to your network. The control channel requires a
 valid device credential, and refuses a browser origin that is not listed even with one. Anyone with a
 paired device has the same full access as you, including the settings panel. There are no user
-accounts or read-only devices. Only a machine that runs `mica-runner` has less: it can offer itself to
-agents and nothing else.
+accounts or read-only devices. Only `mica-runner` has less: it can offer its
+machine to agents and nothing else.
 
 [Who may connect](architecture.md#who-may-connect) explains the checks, and
 [Before you expose this](docker.md#before-you-expose-this) what to put in front of the server.

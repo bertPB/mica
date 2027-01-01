@@ -2308,7 +2308,7 @@ describe("a command that finds the child gone", () => {
 					return runner;
 				},
 				assertCommandAllowed: () => {},
-				cancelWorkspaceContinuation: () => false,
+				cancelContinuation: () => false,
 				withSessionOperation: <T>(_id: string, task: () => Promise<T>) => task(),
 				captureBeforePrompt: async () => undefined,
 				touch: () => {},
@@ -3396,6 +3396,12 @@ describe("websocket", () => {
 					{ command: "createPairingCode" },
 					{ command: "listDevices" },
 					{ command: "listPcHosts" },
+					{ command: "getGitIdentity" },
+					{ command: "setGitIdentity", name: "", email: "" },
+					{ command: "getGitHubLogin" },
+					{ command: "startGitHubSignIn" },
+					{ command: "cancelGitHubSignIn" },
+					{ command: "signOutOfGitHub" },
 					{ command: "subscribe", sessionId: "any" },
 					{ command: "prompt", sessionId: "any", text: "/trust" },
 				])

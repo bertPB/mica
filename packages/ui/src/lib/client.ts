@@ -13,20 +13,12 @@ import {
 	type FileEntry,
 	FileEntrySchema,
 	type GlobalEvent,
-	type PcGrantRef,
-	type PcHostSettings,
-	type PcOperation,
-	PcRunOutputSchema,
-	PcRunResultSchema,
 	PROTOCOL_VERSION,
 	type ProtocolError,
 	ProtocolErrorSchema,
-	RegisterPcHostSchema,
-	type ServerFrame,
 	ServerFrameSchema,
 	type SessionEvent,
 	type TerminalEvent,
-	WindowsPathSchema,
 	type WorkflowRecoveryPreview,
 } from "@mica/protocol";
 import { socketUrlForServer } from "./connections.ts";
@@ -36,7 +28,26 @@ export type ConnectionStatus = "connecting" | "open" | "closed";
 export type ConnectionFailure = {
 	kind: "authentication" | "protocol" | "network";
 	message: string;
+	/** With a protocol of its own, which is another than this page's. */
+	serverProtocol?: number;
 };
+
+/** The server and this page speak different protocols. Says which one is too old, and what helps. */
+export class ProtocolMismatch extends Error {
+	readonly serverProtocol: number;
+	constructor(serverProtocol: number) {
+		const inApp = "__micaOpenExternal" in globalThis;
+		super(
+			serverProtocol < PROTOCOL_VERSION
+				? `This server is older than ${inApp ? "this app" : "this page"}. Update the server.`
+				: inApp
+					? "This app is older than this server. Update the app."
+					: "This page is older than this server. Reload it, or update the server it comes from.",
+		);
+		this.name = "ProtocolMismatch";
+		this.serverProtocol = serverProtocol;
+	}
+}
 
 export type SessionSync = {
 	revision: string;
@@ -62,8 +73,6 @@ export type ClientHandlers = {
 	onBrowserEvent?: (tabId: string, event: BrowserEvent) => void;
 	onStatusChange: (status: ConnectionStatus) => void;
 	onConnectionFailure: (failure: ConnectionFailure) => void;
-	/** The desktop's own PC state, read again whenever it may have changed. */
-	onPcLocalState?: (state: LocalPcState) => void;
 };
 
 export class CommandError extends Error {
@@ -106,11 +115,6 @@ const REQUEST_STALL_MS = 12_000;
 const PROBE_TIMEOUT_MS = 9_000;
 /** The same ping when the tab has just come back, where a dead socket is the likely case. */
 const WAKE_PROBE_TIMEOUT_MS = 2_500;
-/**
- * Either ping while this PC runs something for the server, which a new socket would end.
- * The server has been frozen for 31 s by a stalled disk and then carried on.
- */
-const PC_RUN_PROBE_TIMEOUT_MS = 45_000;
 /**
  * How long an authenticated socket has to last to count as a working one.
  *
@@ -169,36 +173,9 @@ export async function explainSocketFailure(serverUrl: string, message: string): 
 	}
 }
 
-const LocalPcStateSchema = RegisterPcHostSchema.omit({ command: true });
-export type LocalPcState = ReturnType<typeof LocalPcStateSchema.parse>;
-type PcFrame = Extract<ServerFrame, { kind: `pc-${string}` }>;
-type PcBridge = {
-	state(): Promise<LocalPcState>;
-	setSettings(settings: PcHostSettings): Promise<LocalPcState>;
-	requestGrant(
-		request: Omit<Extract<PcFrame, { kind: "pc-grant-request" }>, "kind"> & { server: string },
-	): Promise<boolean>;
-	endGrant(ref: PcGrantRef): Promise<void>;
-	run(
-		request: PcGrantRef & { requestId: string; operation: PcOperation; server: string },
-		onOutput: (chunk: string) => void,
-	): Promise<unknown>;
-	cancel(requestId: string): Promise<void>;
-	pickFolder(): Promise<string | null>;
-};
-declare global {
-	interface Window {
-		__micaPc?: PcBridge;
-	}
-}
-
 export class MicaClient {
 	#socket: WebSocket | null = null;
 	#pending = new Map<string, Pending>();
-	/** What this PC runs for the server over this socket, until the server has the result. */
-	#pcRuns = 0;
-	/** When a part of a copy was last asked for. The PC can be done with those while the copy goes on. */
-	#copiedAt = 0;
 	#nextId = 0;
 	#handlers: ClientHandlers;
 	#url: string;
@@ -224,7 +201,7 @@ export class MicaClient {
 	#framesReceived = 0;
 	#sessionCursors = new Map<string, { revision: string; sequence: number }>();
 	#connectTimer: ReturnType<typeof setTimeout> | null = null;
-	#probeInFlight: { timer: ReturnType<typeof setTimeout>; framesAtSend: number } | null = null;
+	#probeInFlight: { timer: ReturnType<typeof setTimeout> } | null = null;
 	/** How many times a socket that has never authenticated may be retried before failing. */
 	#initialRetries: number;
 	#initialAttempt = 0;
@@ -277,8 +254,6 @@ export class MicaClient {
 		this.#authenticatedAt = 0;
 		this.#lastFrameAt = 0;
 		this.#framesReceived = 0;
-		this.#pcRuns = 0;
-		this.#copiedAt = 0;
 
 		let socket: WebSocket;
 		try {
@@ -324,10 +299,8 @@ export class MicaClient {
 				}
 				this.#helloReceived = true;
 				if (frame.data.protocolVersion !== PROTOCOL_VERSION) {
-					this.#fail(
-						"protocol",
-						`protocol version mismatch: server=${frame.data.protocolVersion}, client=${PROTOCOL_VERSION}`,
-					);
+					const { message, serverProtocol } = new ProtocolMismatch(frame.data.protocolVersion);
+					this.#fail("protocol", message, serverProtocol);
 					return;
 				}
 				this.#sendHandshake(socket, { kind: "authenticate", credential: this.#credential });
@@ -344,7 +317,6 @@ export class MicaClient {
 					this.#reconnectFailureReported = false;
 					this.#clearAuthenticationTimer();
 					this.#handlers.onStatusChange("open");
-					void this.#registerPc(socket).catch(() => undefined);
 				} else {
 					this.#fail("protocol", "expected authenticated server frame");
 				}
@@ -352,12 +324,6 @@ export class MicaClient {
 			}
 
 			switch (frame.data.kind) {
-				case "pc-grant-request":
-				case "pc-grant-revoke":
-				case "pc-run-request":
-				case "pc-run-cancel":
-					void this.#handlePcFrame(socket, frame.data).catch(() => undefined);
-					return;
 				case "session-sync": {
 					const sync: SessionSync = {
 						revision: frame.data.revision,
@@ -559,21 +525,14 @@ export class MicaClient {
 		const socket = this.#socket;
 		if (!socket || socket.readyState !== WebSocket.OPEN || !this.#authenticatedThisSocket) return;
 		const framesAtSend = this.#framesReceived;
-		const timer = setTimeout(
-			() => {
-				if (this.#probeInFlight?.timer !== timer) return;
-				this.#probeInFlight = null;
-				if (this.#socket === socket && this.#framesReceived === framesAtSend) onDead();
-			},
-			this.#servesPc() ? PC_RUN_PROBE_TIMEOUT_MS : timeoutMs,
-		);
-		this.#probeInFlight = { timer, framesAtSend };
+		const timer = setTimeout(() => {
+			if (this.#probeInFlight?.timer !== timer) return;
+			this.#probeInFlight = null;
+			if (this.#socket === socket && this.#framesReceived === framesAtSend) onDead();
+		}, timeoutMs);
+		this.#probeInFlight = { timer };
 		const settle = (): void => this.#clearProbe(timer);
 		this.send({ command: "ping" }).then(settle, settle);
-	}
-
-	#servesPc(): boolean {
-		return this.#pcRuns > 0 || Date.now() - this.#copiedAt < PC_RUN_PROBE_TIMEOUT_MS;
 	}
 
 	#clearProbe(timer?: ReturnType<typeof setTimeout>): void {
@@ -604,14 +563,11 @@ export class MicaClient {
 	 * gets a short ping, since a background tab is where half-open sockets are made
 	 * and a live server answers in milliseconds.
 	 */
-	#wake(): void {
+	wake(): void {
 		if (this.#closedByUs) return;
 		this.#reconnectAttempt = 0;
 		if (this.#socket !== null && this.#authenticatedThisSocket) {
-			// A long ping keeps its clock, or every return to the window would start it again. One
-			// sent before the last frame can no longer show that the socket is dead.
-			if (!this.#servesPc() || this.#probeInFlight?.framesAtSend !== this.#framesReceived)
-				this.#clearProbe();
+			this.#clearProbe();
 			this.#probe(WAKE_PROBE_TIMEOUT_MS, () => this.#reconnectNow());
 			return;
 		}
@@ -632,9 +588,9 @@ export class MicaClient {
 		if (typeof document === "undefined" || typeof window === "undefined") return;
 		if (typeof document.addEventListener !== "function") return;
 		const onVisibilityChange = (): void => {
-			if (document.visibilityState === "visible") this.#wake();
+			if (document.visibilityState === "visible") this.wake();
 		};
-		const onOnline = (): void => this.#wake();
+		const onOnline = (): void => this.wake();
 		document.addEventListener("visibilitychange", onVisibilityChange);
 		window.addEventListener("online", onOnline);
 		this.#removeWakeListeners = () => {
@@ -716,7 +672,7 @@ export class MicaClient {
 		}
 	}
 
-	#fail(kind: ConnectionFailure["kind"], message: string): void {
+	#fail(kind: ConnectionFailure["kind"], message: string, serverProtocol?: number): void {
 		if (this.#failureReported || this.#closedByUs) return;
 		this.#failureReported = true;
 		this.#closedByUs = true;
@@ -724,7 +680,11 @@ export class MicaClient {
 		this.#clearAuthenticationTimer();
 		this.#clearProbe();
 		this.#clearConnectionState();
-		this.#handlers.onConnectionFailure({ kind, message });
+		this.#handlers.onConnectionFailure({
+			kind,
+			message,
+			...(serverProtocol === undefined ? {} : { serverProtocol }),
+		});
 		this.#rejectPending(message);
 		const socket = this.#socket;
 		this.#socket = null;
@@ -907,133 +867,6 @@ export class MicaClient {
 		return this.send({ command: "resumeWorkflow", sessionId, runId, mode });
 	}
 
-	get pcBridge(): PcBridge | undefined {
-		return typeof window === "undefined" ? undefined : window.__micaPc;
-	}
-
-	async localPcState(): Promise<LocalPcState | null> {
-		const bridge = this.pcBridge;
-		return bridge ? LocalPcStateSchema.parse(await bridge.state()) : null;
-	}
-
-	async #registerPc(socket: WebSocket | null, state?: LocalPcState): Promise<void> {
-		const local = state ?? (await this.localPcState());
-		if (!local) return;
-		this.#handlers.onPcLocalState?.(local);
-		if (socket && socket === this.#socket) {
-			await this.send({ command: "registerPcHost", ...local });
-			// A server from before it refuses this, and never asks for a copy.
-			await this.send({ command: "registerPcCopy" }).catch(() => undefined);
-		}
-	}
-
-	async setPcSettings(settings: PcHostSettings): Promise<LocalPcState | null> {
-		const bridge = this.pcBridge;
-		if (!bridge) return null;
-		const socket = this.#socket;
-		const state = await bridge.setSettings(settings).then(
-			(value) => LocalPcStateSchema.parse(value),
-			async (error: unknown) => {
-				// Turning access off applies on the PC even when saving it fails; show what holds now.
-				await this.#registerPc(socket).catch(() => undefined);
-				throw error;
-			},
-		);
-		await this.#registerPc(socket, state);
-		return state;
-	}
-
-	async pickPcFolder(): Promise<string | null> {
-		return WindowsPathSchema.safeParse(await this.pcBridge?.pickFolder()).data ?? null;
-	}
-
-	async endPcGrant(ref: PcGrantRef): Promise<void> {
-		const bridge = this.pcBridge;
-		if (!bridge) return;
-		const socket = this.#socket;
-		await bridge.endGrant(ref);
-		try {
-			if (socket && socket === this.#socket) await this.send({ command: "endPcGrant", ...ref });
-		} finally {
-			await this.#registerPc(socket);
-		}
-	}
-
-	async #handlePcFrame(socket: WebSocket, frame: PcFrame): Promise<void> {
-		const bridge = this.pcBridge;
-		if (!bridge) return;
-		const reply = (command: ClientCommand) =>
-			this.#socket === socket ? this.send(command) : Promise.resolve();
-		switch (frame.kind) {
-			case "pc-grant-request": {
-				const { kind: _, ...request } = frame;
-				const ref = { sessionId: frame.sessionId, grantId: frame.grantId };
-				const allowed =
-					(await bridge
-						.requestGrant({ ...request, server: new URL(this.#url).host })
-						.catch(() => false)) === true;
-				if (this.#socket === socket) await reply({ command: "resolvePcGrant", ...ref, allowed });
-				else if (allowed) await bridge.endGrant(ref);
-				await this.#registerPc(socket);
-				return;
-			}
-			case "pc-grant-revoke":
-				await bridge.endGrant({ sessionId: frame.sessionId, grantId: frame.grantId });
-				await this.#registerPc(socket);
-				return;
-			case "pc-run-cancel":
-				await bridge.cancel(frame.requestId);
-				return;
-			case "pc-run-request": {
-				const { sessionId, grantId, requestId, operation } = frame;
-				let seq = 0;
-				let running = true;
-				// Its result cannot reach the server any more, so nobody there could see or stop it.
-				const abandon = () => void bridge.cancel(requestId).catch(() => undefined);
-				socket.addEventListener("close", abandon);
-				if (operation.op === "copy-open") {
-					const { copyId } = operation;
-					// Between its chunks nothing runs that the lines above would stop.
-					const drop = () => void bridge.cancel(copyId).catch(() => undefined);
-					socket.addEventListener("close", drop, { once: true });
-				}
-				if (operation.op.startsWith("copy-")) this.#copiedAt = Date.now();
-				this.#pcRuns++;
-				const result = PcRunResultSchema.safeParse(
-					await bridge
-						.run(
-							{ sessionId, grantId, requestId, operation, server: new URL(this.#url).host },
-							(chunk) => {
-								if (!running) return;
-								const output = PcRunOutputSchema.safeParse({
-									command: "pcRunOutput",
-									requestId,
-									seq,
-									chunk,
-								});
-								if (!output.success) return;
-								seq++;
-								void reply(output.data).catch(() => undefined);
-							},
-						)
-						.catch(() => undefined),
-				).data;
-				running = false;
-				socket.removeEventListener("close", abandon);
-				await reply({
-					command: "resolvePcRun",
-					requestId,
-					result:
-						result && (result.status !== "ok" || result.op === operation.op)
-							? result
-							: { status: "failed" },
-				}).finally(() => {
-					if (this.#socket === socket) this.#pcRuns--;
-				});
-			}
-		}
-	}
-
 	send<T = unknown>(payload: ClientCommand): Promise<T> {
 		const socket = this.#socket;
 		if (!socket || socket.readyState !== WebSocket.OPEN || !this.#authenticatedThisSocket) {
@@ -1186,11 +1019,7 @@ export function pairDevice(
 				}
 				helloReceived = true;
 				if (frame.data.protocolVersion !== PROTOCOL_VERSION) {
-					fail(
-						new Error(
-							`protocol version mismatch during pairing: server=${frame.data.protocolVersion}, client=${PROTOCOL_VERSION}`,
-						),
-					);
+					fail(new ProtocolMismatch(frame.data.protocolVersion));
 					return;
 				}
 				try {

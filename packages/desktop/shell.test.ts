@@ -26,7 +26,6 @@ function shell(
 	platform = "windows",
 ) {
 	const events = new Map<string, (event: unknown) => void>();
-	const callbacks: (((raw: unknown) => void) | undefined)[] = [];
 	let reloads = 0;
 	class Element {
 		href = "https://example.com";
@@ -45,24 +44,19 @@ function shell(
 				reloads++;
 			},
 		},
-		__TAURI_INTERNALS__: {
-			invoke,
-			transformCallback(callback: (raw: unknown) => void) {
-				callbacks.push(callback);
-				return callbacks.length - 1;
-			},
-			unregisterCallback(id: number) {
-				delete callbacks[id];
+		history: {
+			replaceState(_: unknown, __: string, url: string) {
+				window.location.hash = url;
 			},
 		},
+		__TAURI_INTERNALS__: { invoke },
 		addEventListener() {},
 	} as unknown as {
 		location: { hash: string };
 		__micaDesktop?: { platform: string };
-		__micaPc?: {
-			run(request: unknown, onOutput: (chunk: string) => void): Promise<unknown>;
-			cancel(requestId: string): Promise<unknown>;
-		};
+		__micaPc?: { runner(request: unknown): Promise<unknown> };
+		__micaLocalServer?: (request: unknown) => Promise<unknown>;
+		__micaUpdate?: (op: string) => Promise<unknown>;
 		__micaPair?: (pairing: { code: string }) => void;
 		__micaDiagnose?: (url: string) => Promise<unknown>;
 		__micaOpenExternal?: (url: string) => Promise<unknown>;
@@ -83,7 +77,7 @@ function shell(
 			},
 		},
 	});
-	return { window, events, Element, callbacks, reloads: () => reloads };
+	return { window, events, Element, reloads: () => reloads };
 }
 
 function deferred() {
@@ -107,39 +101,11 @@ test("bundled desktop pages receive the native platform before the UI starts", (
 	}
 });
 
-test("bundled Windows pages run PC operations with ordered output and can cancel them", async () => {
-	const calls: [string, unknown][] = [];
-	let page: ReturnType<typeof shell> | undefined;
-	const result = {
-		status: "ok",
-		op: "shell",
-		exitCode: 0,
-		output: "ab",
-		truncated: false,
-		durationMs: 1,
-	};
-	page = shell("https://tauri.localhost", async (command, args) => {
-		calls.push([command, args]);
-		if (command === "pc_run") {
-			const id = Number(String((args as unknown as { onOutput: string }).onOutput).split(":")[1]);
-			page?.callbacks[id]?.({ message: "b", index: 1 });
-			page?.callbacks[id]?.({ message: "a", index: 0 });
-		}
-		return result;
-	});
-	const output: string[] = [];
-	const request = { sessionId: "s1", grantId: crypto.randomUUID(), requestId: crypto.randomUUID() };
-	expect(await page.window.__micaPc?.run(request, (chunk) => output.push(chunk))).toEqual(result);
-	await page.window.__micaPc?.cancel(request.requestId);
-	expect(output).toEqual(["a", "b"]);
-	expect(calls.filter(([command]) => command.startsWith("pc_"))).toEqual([
-		["pc_run", { request, onOutput: "__CHANNEL__:0" }],
-		["pc_cancel", { requestId: request.requestId }],
-	]);
-	expect(page.callbacks[0]).toBeUndefined();
-});
-
-test("the PC bridge is absent outside bundled Windows pages", () => {
+test("only bundled Windows pages can manage the runner of the PC", () => {
+	const bundled = shell("http://tauri.localhost", async () => null, "windows");
+	expect(bundled.window.__micaPc).toBeDefined();
+	expect(bundled.window.__micaLocalServer).toBeDefined();
+	expect(bundled.window.__micaUpdate).toBeDefined();
 	for (const [origin, platform] of [
 		["https://tauri.localhost", "macos"],
 		["https://tauri.localhost", "linux"],
@@ -148,6 +114,8 @@ test("the PC bridge is absent outside bundled Windows pages", () => {
 	] as const) {
 		const { window } = shell(origin, async () => null, platform);
 		expect(window.__micaPc).toBeUndefined();
+		expect(window.__micaLocalServer).toBeUndefined();
+		expect(window.__micaUpdate).toBeUndefined();
 	}
 });
 
@@ -175,7 +143,7 @@ test("remote and forwarded pages get no shell; configured dev page retains exist
 	expect(page.window.__micaDesktop).toEqual({ platform: "windows" });
 	await page.window.__micaDiagnose?.("https://server.example");
 	page.window.__micaPair?.({ code: "pair-code" });
-	expect(page.window.location.hash).toBe("pair=pair-code");
+	expect(page.window.location.hash).toBe("#pair=pair-code");
 	expect(page.reloads()).toBe(1);
 	let prevented = false;
 	page.events.get("click")?.({

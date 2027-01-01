@@ -43,10 +43,11 @@ the project cannot be deleted while it is working. Projects live in
 
 ### Folders on a PC
 
-A folder on a PC needs the Windows desktop app open on that PC, or
-[`mica-runner`](desktop.md#mica-runner-a-pc-without-the-app) running there. You approve access there
-once for the whole project, and again after the app was closed, unless `mica-runner` was set to
-always allow. The project's settings show the access and can revoke it.
+A folder on a PC needs a Windows PC where the desktop app
+[allows agents](desktop.md#let-agents-work-on-this-pc), or one with
+[`mica-runner`](desktop.md#mica-runner-a-pc-without-the-app) alone. You approve access there once for
+the whole project, and again after that PC or `mica-runner` was restarted, unless it was set to always
+allow. The project's settings show the access and can revoke it.
 
 The project conversation itself stays on the server and looks into those folders without changing
 them. A thread works on the PC in its own worktree, which archiving removes when nothing in it would
@@ -65,7 +66,7 @@ project's folder. It goes when the thread is archived. When the PC is away then,
 project uses that PC again. Deleting the project removes the work folders too, but leaves those on a
 PC that is away.
 
-Copying needs a [current desktop app or `mica-runner`](desktop.md#copying-files) on the PC. Commands
+Copying needs a [current desktop app or `mica-runner`](desktop.md#copying-files) on that PC. Commands
 work with older ones.
 
 ## Projects in Chat

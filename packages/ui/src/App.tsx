@@ -5,7 +5,6 @@ import {
 	type HistoryAnchor,
 	type ImagePart,
 	type ModelRef,
-	type PcGrantRef,
 	type PlanMode,
 	type Project,
 	type PromptFile,
@@ -51,6 +50,7 @@ import {
 	StatsGlyph,
 	ToolsGlyph,
 } from "./components/icons.tsx";
+import type { LocalServerActions } from "./components/LocalServerSettings.tsx";
 import { MemoryPanel } from "./components/MemoryPanel.tsx";
 import { NewProjectView } from "./components/NewProjectView.tsx";
 import {
@@ -99,7 +99,7 @@ import { motionDurationMs } from "./lib/motion.ts";
 import { watchForReturn } from "./lib/notifications.ts";
 import { usePhone } from "./lib/phone.ts";
 import { type Place, placeOf, projectPlace } from "./lib/places.ts";
-import { deleteProject, leaveProject } from "./lib/project-actions.ts";
+import { deleteProject, leaveProject, setProjectPcAccess } from "./lib/project-actions.ts";
 import { projectHome, projectOf, waitingCount } from "./lib/projects.ts";
 import { parseSessionRoute, writeSessionRoute } from "./lib/route.ts";
 import { isLive, statusTone, visibleServices } from "./lib/services.ts";
@@ -165,7 +165,6 @@ function TerminalUnavailable({
 
 const PANE_WIDTH_STORAGE_KEY = "mica.pane.width";
 const CONNECTION_NOTICE_DELAY_MS = 4000;
-const NO_PC_GRANTS: readonly PcGrantRef[] = [];
 const DEFAULT_PANE_WIDTH = 700;
 /* The project pane opens by itself and holds a list, so it keeps a narrower width of its own. */
 const PROJECT_PANE_WIDTH_STORAGE_KEY = "mica.pane.width.project";
@@ -248,12 +247,20 @@ export type AppProps = {
 	 * forward.
 	 */
 	forwardingProfile?: ConnectionProfile;
+	/** What Settings can do with the server on this PC. */
+	localServer?: LocalServerActions;
+	/** At the first open after a setup, because nothing works without a provider. */
+	opensOnProviders?: boolean;
+	onOpened?: () => void;
 };
 
 export function App({
 	connectionName = "Local runtime",
 	onManageConnections,
 	forwardingProfile,
+	localServer,
+	opensOnProviders = false,
+	onOpened,
 }: AppProps) {
 	useEffect(() => {
 		const preload = () => void loadTerminalPanel().catch(() => undefined);
@@ -384,7 +391,9 @@ export function App({
 	const createSession = useStore((state) => state.createSession);
 	const continueOnPc = useStore((state) => state.continueOnPc);
 	const pcHosts = useStore((state) => state.pcHosts);
-	const pcGrants = useStore((state) => state.pcLocal?.grants ?? NO_PC_GRANTS);
+	const pcAccess = useStore((state) => state.pcAccess);
+	const thisPcId = useStore((state) => state.thisPc?.deviceId);
+	const revokePcAccess = useStore((state) => state.revokePcAccess);
 	const branch = useStore((state) => state.branch);
 	const restoredDraft = useStore((state) => state.restoredDraft);
 	const consumeRestoredDraft = useStore((state) => state.consumeRestoredDraft);
@@ -1452,6 +1461,12 @@ export function App({
 		if (dialogRef.current !== "settings") setSettingsFramed(window.innerWidth > 760);
 		setDialog("settings");
 	}, [setDialog]);
+	const [onProviders, setOnProviders] = useState(opensOnProviders);
+	useEffect(() => {
+		if (!opensOnProviders) return;
+		openSettings();
+		onOpened?.();
+	}, [opensOnProviders, openSettings, onOpened]);
 	/*
 	 * Reloaded when the socket comes back, not only when the panel opens.
 	 *
@@ -1952,6 +1967,14 @@ export function App({
 			? "New project"
 			: (pageProject?.name ?? (chat ? "New chat" : "New session"));
 
+	const thisPcOnline = !!thisPcId && pcHosts.some(({ deviceId }) => deviceId === thisPcId);
+	const sessionsHere = sessions.filter(
+		({ id, target }) => thisPcOnline && target?.deviceId === thisPcId && pcAccess[id] === "granted",
+	);
+	const projectsHere = projects.filter(
+		({ id }) => thisPcOnline && pcAccess[projectPcKey(id, thisPcId)] === "granted",
+	);
+
 	return (
 		<div
 			className={clsx("chat-shell-frame", desktop && "chat-shell-frame--desktop")}
@@ -1967,20 +1990,14 @@ export function App({
 					onManageConnections ? () => settingsGuard.current(onManageConnections) : undefined
 				}
 				onManageDevices={openDevices}
-				{...(pcGrants.length > 0
+				{...(thisPcOnline && sessionsHere.length + projectsHere.length > 0
 					? {
 							pcWork: {
-								names: pcGrants.flatMap(({ sessionId }) => {
-									const session = sessions.find((candidate) => candidate.id === sessionId);
-									if (session) return [sessionLabel(session)];
-									const held = projects.find(({ id }) =>
-										sessionId.startsWith(projectPcKey(id, "")),
-									);
-									return held ? [held.name] : [];
-								}),
+								names: [...sessionsHere.map(sessionLabel), ...projectsHere.map(({ name }) => name)],
 								onStop: () => {
-									for (const grant of pcGrants)
-										void client?.endPcGrant(grant).catch(() => undefined);
+									for (const { id } of sessionsHere) void revokePcAccess(id).catch(() => undefined);
+									for (const { id } of projectsHere)
+										void setProjectPcAccess(id, thisPcId, false).catch(() => undefined);
 								},
 							},
 						}
@@ -2634,7 +2651,12 @@ export function App({
 										? setSettingForDirectory(settingsTargetCwd, scope, key, value)
 										: setSetting(scope, key, value))
 							}
-							onClose={() => setDialogState("none")}
+							{...(onProviders ? { initialGroup: "Models & providers" } : {})}
+							localServer={localServer}
+							onClose={() => {
+								setDialogState("none");
+								setOnProviders(false);
+							}}
 						/>
 					) : null}
 				</AnimatePresence>

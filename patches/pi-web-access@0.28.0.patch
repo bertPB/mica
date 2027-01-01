@@ -1,3 +1,175 @@
+diff --git a/extract.ts b/extract.ts
+index 265cdcd10e7ef4a73501093c0bab169b52c8262e..b1e70efa8915ceedb2a4acb8cccab6fbd91aeb21 100644
+--- a/extract.ts
++++ b/extract.ts
+@@ -1,8 +1,4 @@
+ import { existsSync, readFileSync } from "node:fs";
+-import { Readability } from "@mozilla/readability";
+-import { resizeImage } from "@earendil-works/pi-coding-agent";
+-import { parseHTML } from "linkedom";
+-import TurndownService from "turndown";
+ import pLimit from "p-limit";
+ import { activityMonitor } from "./activity.ts";
+ import { extractRSCContent } from "./rsc-extract.ts";
+@@ -83,6 +79,7 @@ function isDefuddleConsoleError(args: Parameters<typeof console.error>): boolean
+ 
+ async function extractWithDefuddle(text: string, url: string): Promise<{ title: string; content: string } | null> {
+ 	const { Defuddle } = await import("defuddle/node");
++	const { parseHTML } = await import("linkedom");
+ 	const { document } = parseHTML(text);
+ 	Object.defineProperty(document, "location", {
+ 		value: new URL(url),
+@@ -288,11 +285,6 @@ function abortedResult(url: string): ExtractedContent {
+ 	return { url, title: "", content: "", error: "Aborted" };
+ }
+ 
+-const turndown = new TurndownService({
+-	headingStyle: "atx",
+-	codeBlockStyle: "fenced",
+-});
+-
+ const fetchLimit = pLimit(CONCURRENT_LIMIT);
+ 
+ export interface VideoFrame {
+@@ -318,6 +310,14 @@ export interface ExtractedContent {
+ 
+ type HttpExtractedContent = ExtractedContent & { declaredLinks?: DeclaredWebLink[] };
+ 
++export interface FetchedPage {
++	url: string;
++	baseUrl: string;
++	linkHeader: string | null;
++	isHTML: boolean;
++	text: string;
++}
++
+ export interface ExtractOptions {
+ 	timeoutMs?: number;
+ 	forceClone?: boolean;
+@@ -1210,6 +1210,7 @@ async function extractViaHttp(
+ 			}
+ 			try {
+ 				const buffer = await readResponseBufferWithLimit(response, maxResponseSize, () => responseSizeLimitError(maxResponseSize));
++				const { resizeImage } = await import("@earendil-works/pi-coding-agent");
+ 				const resized = await resizeImage(new Uint8Array(buffer), mimeType, { maxWidth: 2000, maxHeight: 2000 });
+ 				activityMonitor.logComplete(activityId, response.status);
+ 				if (!resized) return { url, title: "", content: "", error: `Could not decode image: ${mimeType}`, mimeType, status: response.status };
+@@ -1272,18 +1273,43 @@ async function extractViaHttp(
+ 		const text = await readTextResponseWithLimit(response, maxResponseSize);
+ 		const isHTML = contentType.includes("text/html") || contentType.includes("application/xhtml+xml");
+ 
++		const page: FetchedPage = { url, baseUrl: response.url || url, linkHeader: response.headers.get("link"), isHTML, text };
++		// The time these steps take depends on the page, up to minutes for a small one, and
++		// they do not yield. So the host runs `readPage` in a process it can end.
++		const readElsewhere = (globalThis as Record<symbol, unknown>)[Symbol.for("mica:read-page")] as
++			(page: FetchedPage, signal?: AbortSignal) => Promise<HttpExtractedContent>;
++		const result = await readElsewhere(page, signal);
++		activityMonitor.logComplete(activityId, response.status);
++		return result;
++	} catch (err) {
++		const message = err instanceof Error ? err.message : String(err);
++		if (message.toLowerCase().includes("abort")) {
++			activityMonitor.logComplete(activityId, 0);
++		} else {
++			activityMonitor.logError(activityId, message);
++		}
++		return { url, title: "", content: "", error: message };
++	} finally {
++		clearTimeout(timeoutId);
++		signal?.removeEventListener("abort", onAbort);
++	}
++}
++
++export async function readPage({ url, baseUrl, linkHeader, isHTML, text }: FetchedPage): Promise<HttpExtractedContent> {
+ 		if (!isHTML) {
+-			activityMonitor.logComplete(activityId, response.status);
+ 			const title = extractTextTitle(text, url);
+ 			return { url, title, content: text, error: null };
+ 		}
+ 
++		const { parseHTML } = await import("linkedom");
++		const { Readability } = await import("@mozilla/readability");
++		const { default: TurndownService } = await import("turndown");
+ 		const { document } = parseHTML(text);
+ 		const documentTitle = document.title?.trim() ?? "";
+ 		const declaredLinks = discoverDeclaredWebLinks(
+ 			document as unknown as Document,
+-			response.headers.get("link"),
+-			response.url || url,
++			linkHeader,
++			baseUrl,
+ 		);
+ 		const reader = new Readability(document as unknown as Document);
+ 		const article = reader.parse();
+@@ -1291,7 +1317,6 @@ async function extractViaHttp(
+ 		if (!article) {
+ 			const rscResult = extractRSCContent(text);
+ 			if (rscResult && rscResult.content.length >= MIN_USEFUL_CONTENT) {
+-				activityMonitor.logComplete(activityId, response.status);
+ 				return {
+ 					url,
+ 					title: rscResult.title,
+@@ -1300,11 +1325,8 @@ async function extractViaHttp(
+ 					declaredLinks,
+ 				};
+ 			}
+-			controller.signal.throwIfAborted();
+-			const defuddleResult = await extractWithDefuddle(text, response.url || url);
+-			controller.signal.throwIfAborted();
++			const defuddleResult = await extractWithDefuddle(text, baseUrl);
+ 			if (defuddleResult && defuddleResult.content.length >= MIN_USEFUL_CONTENT) {
+-				activityMonitor.logComplete(activityId, response.status);
+ 				return {
+ 					url,
+ 					title: documentTitle || defuddleResult.title,
+@@ -1314,7 +1336,6 @@ async function extractViaHttp(
+ 				};
+ 			}
+ 
+-			activityMonitor.logComplete(activityId, response.status);
+ 			const jsRendered = isLikelyJSRendered(text);
+ 			const errorMsg = jsRendered
+ 				? "Page appears to be JavaScript-rendered (content loads dynamically)"
+@@ -1332,8 +1353,7 @@ async function extractViaHttp(
+ 		if (typeof article.content !== "string") {
+ 			throw new Error("Readability returned invalid article content");
+ 		}
+-		const markdown = turndown.turndown(article.content);
+-		activityMonitor.logComplete(activityId, response.status);
++		const markdown = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced" }).turndown(article.content);
+ 
+ 		if (markdown.length < MIN_USEFUL_CONTENT) {
+ 			const rscResult = extractRSCContent(text);
+@@ -1346,9 +1366,7 @@ async function extractViaHttp(
+ 					declaredLinks,
+ 				};
+ 			}
+-			controller.signal.throwIfAborted();
+-			const defuddleResult = await extractWithDefuddle(text, response.url || url);
+-			controller.signal.throwIfAborted();
++			const defuddleResult = await extractWithDefuddle(text, baseUrl);
+ 			if (defuddleResult && defuddleResult.content.length >= MIN_USEFUL_CONTENT) {
+ 				return {
+ 					url,
+@@ -1376,18 +1394,6 @@ async function extractViaHttp(
+ 			error: null,
+ 			declaredLinks,
+ 		};
+-	} catch (err) {
+-		const message = err instanceof Error ? err.message : String(err);
+-		if (message.toLowerCase().includes("abort")) {
+-			activityMonitor.logComplete(activityId, 0);
+-		} else {
+-			activityMonitor.logError(activityId, message);
+-		}
+-		return { url, title: "", content: "", error: message };
+-	} finally {
+-		clearTimeout(timeoutId);
+-		signal?.removeEventListener("abort", onAbort);
+-	}
+ }
+ 
+ export function extractHeadingTitle(text: string): string | null {
 diff --git a/index.ts b/index.ts
 index 09bba8edeaf4c9550e450716e932562e4f464511..76402357e84afe75305c1271dce4b517ed843f01 100644
 --- a/index.ts

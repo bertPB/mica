@@ -7,8 +7,9 @@ VM instead of those of the PC.
 ## Setting it up
 
 Needed: Windows 11 Pro, Enterprise or Education, virtualization turned on in the BIOS, 60 GB free
-(100 GB or more is better), and `mica-runner.exe`, which you
-[build on the PC](../../../docs/desktop.md#mica-runner-a-pc-without-the-app).
+(100 GB or more is better), and `mica-runner.exe`, from the
+[latest release](https://github.com/bertPB/mica/releases/latest) or
+[built on the PC](../../../docs/desktop.md#mica-runner-a-pc-without-the-app).
 
 1. Put `Setup-MicaVm.ps1` and `mica-runner.exe` in one folder on the PC.
 2. Open Windows PowerShell as administrator, go to that folder and run:

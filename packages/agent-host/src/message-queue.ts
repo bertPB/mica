@@ -1,5 +1,6 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import type { ImagePart, QueuedMessage, RemoveQueuedResult } from "@mica/protocol";
+import type { QueueStore } from "./queue-store.ts";
 import type { QueuedInput } from "./wire.ts";
 
 type Agent = AgentSession["agent"];
@@ -8,9 +9,12 @@ type CustomMessage = Extract<AgentMessage, { role: "custom" }>;
 type Mode = QueuedMessage["mode"];
 type Queues = Record<Mode, AgentMessage[]>;
 type Waiting = QueuedMessage & { typed: boolean };
+type PiQueue = { _queuedMessagesWithImages: WeakSet<AgentMessage> };
+/** The id goes into the transcript with the message, which tells after a crash that it arrived. */
+type UserMessage = Extract<AgentMessage, { role: "user" }> & { queuedId?: string };
 
 const modes = ["steer", "followUp"] as const;
-const isUser = (message: AgentMessage) => message.role === "user";
+const isUser = (message: AgentMessage): message is UserMessage => message.role === "user";
 
 /**
  * The messages that wait for the agent, each with an id.
@@ -18,11 +22,19 @@ const isUser = (message: AgentMessage) => message.role === "user";
  * Pi keeps the queues but names nothing in them, and can only empty them whole. So each
  * message is noted as it goes in and forgotten when Pi writes it into the conversation,
  * which leaves a message Pi has taken but not written yet recognisable.
+ *
+ * What a person can read is also kept on disk, from before the sender hears it was taken
+ * until it is in the transcript or taken back.
  */
 export class MessageQueue {
 	readonly #session: AgentSession;
 	readonly #add: Record<Mode, (message: AgentMessage) => void>;
 	readonly #waiting = new Map<AgentMessage, Waiting>();
+	readonly #store: QueueStore | undefined;
+	readonly #onSaveFailed: (error: unknown) => void;
+	readonly #images = new WeakMap<AgentMessage, ImagePart[]>();
+	/** Announced as written, but not in the transcript yet. */
+	readonly #landing = new Map<AgentMessage, Waiting>();
 	/**
 	 * What no run may take: everything while a stop is under way, and after a full stop the
 	 * messages it left, which a job result that starts a turn of its own must not send.
@@ -33,8 +45,14 @@ export class MessageQueue {
 	/** What a new run was started for. It counts as taken, or that run would have nothing to do. */
 	#leading: AgentMessage | undefined;
 
-	constructor(session: AgentSession) {
+	constructor(
+		session: AgentSession,
+		store?: QueueStore,
+		onSaveFailed: (error: unknown) => void = () => undefined,
+	) {
 		this.#session = session;
+		this.#store = store;
+		this.#onSaveFailed = onSaveFailed;
 		const { agent } = session;
 		this.#add = { steer: agent.steer.bind(agent), followUp: agent.followUp.bind(agent) };
 		agent.steer = (message) => this.#enqueue(message, "steer");
@@ -47,6 +65,55 @@ export class MessageQueue {
 
 	get hasTyped(): boolean {
 		return [...this.#waiting.values()].some((entry) => entry.typed);
+	}
+
+	/** Whether what waits needs a person to go on, because they stopped the agent. */
+	get parked(): boolean {
+		return this.#held !== undefined && this.count > 0;
+	}
+
+	/** Take back what an earlier host left, held until a run may take it. */
+	async restore(): Promise<void> {
+		const saved = await this.#store?.load();
+		if (!saved?.length) return;
+		const arrived = new Set(
+			this.#session.sessionManager
+				.getEntries()
+				.flatMap((entry) =>
+					entry.type === "message" && isUser(entry.message) ? (entry.message.queuedId ?? []) : [],
+				),
+		);
+		const held: Queues = { steer: [], followUp: [] };
+		for (const { content, timestamp, images, ...entry } of saved) {
+			if (arrived.has(entry.id)) continue;
+			const message: UserMessage = {
+				role: "user",
+				content: [{ type: "text", text: content }, ...images],
+				timestamp,
+				queuedId: entry.id,
+			};
+			this.#images.set(message, images);
+			// Pi fits the images of what it queued itself to the model at delivery. This has no public way in.
+			if (images.length > 0)
+				(this.#session as never as PiQueue)._queuedMessagesWithImages.add(message);
+			this.#waiting.set(message, {
+				...entry,
+				...(images.length > 0 ? { images: images.length } : {}),
+			});
+			held[entry.mode].push(message);
+			const texts =
+				entry.mode === "steer"
+					? this.#session.getSteeringMessages()
+					: this.#session.getFollowUpMessages();
+			(texts as string[]).push(content);
+		}
+		if (this.#waiting.size > 0) this.#held = held;
+		if (this.#waiting.size < saved.length) this.#save();
+	}
+
+	/** Settles once the queue is on disk as it is now. A failure has been reported by then. */
+	async saved(): Promise<void> {
+		await this.#store?.saved().catch(() => undefined);
 	}
 
 	has(message: AgentMessage): boolean {
@@ -75,8 +142,21 @@ export class MessageQueue {
 	}
 
 	written(message: AgentMessage): void {
+		const entry = this.#waiting.get(message);
+		if (entry && isUser(message)) this.#landing.set(message, entry);
 		this.#waiting.delete(message);
 		if (this.#leading === message) this.#leading = undefined;
+	}
+
+	/** Pi has had its chance to append the message, which can fail. */
+	landed(message: AgentMessage): void {
+		if (!this.#landing.has(message)) return;
+		const inTranscript = this.#session.sessionManager
+			.getEntries()
+			.some((entry) => entry.type === "message" && entry.message === message);
+		if (!inTranscript) return;
+		this.#landing.delete(message);
+		this.#save();
 	}
 
 	/** Keep the queues away from the ending run, and return what it took but has not written. */
@@ -137,6 +217,7 @@ export class MessageQueue {
 			queues.steer.unshift(first);
 			entry.mode = "steer";
 			this.#leading = first;
+			this.#save();
 			return true;
 		});
 	}
@@ -163,6 +244,7 @@ export class MessageQueue {
 			if (index < 0 || message.role !== "user") return undefined;
 			queues[entry.mode].splice(index, 1);
 			this.#waiting.delete(message);
+			this.#save();
 			const text = textOf(message);
 			// Pi counts its queues by a list of texts of its own, which has no way to take one out.
 			for (const texts of [
@@ -181,8 +263,10 @@ export class MessageQueue {
 		const input = isUser(message) ? this.#input : undefined;
 		if (input) this.#input = undefined;
 		const images = imagesOf(message).length;
+		const id = input?.id ?? crypto.randomUUID();
+		if (isUser(message)) message.queuedId = id;
 		this.#waiting.set(message, {
-			id: input?.id ?? crypto.randomUUID(),
+			id,
 			mode,
 			text: input?.text ?? textOf(message),
 			...(images > 0 ? { images } : {}),
@@ -191,6 +275,18 @@ export class MessageQueue {
 		});
 		if (this.#held && (this.#ending || isUser(message))) this.#held[mode].push(message);
 		else this.#add[mode](message);
+		if (isUser(message)) this.#save();
+	}
+
+	#save(): void {
+		if (!this.#store) return;
+		const messages = [...this.#landing, ...this.#waiting].flatMap(([message, entry]) => {
+			if (!isUser(message)) return [];
+			const images = this.#images.get(message) ?? imagesOf(message);
+			this.#images.set(message, images);
+			return [{ ...entry, content: textOf(message), timestamp: message.timestamp, images }];
+		});
+		this.#store.save(messages).catch(this.#onSaveFailed);
 	}
 
 	#edit<T>(change: (queues: Queues) => T): T {

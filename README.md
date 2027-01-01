@@ -14,6 +14,7 @@
   <a href="#what-it-does">What it does</a> ·
   <a href="#how-it-fits-together">How it fits together</a> ·
   <a href="#quick-start">Quick start</a> ·
+  <a href="https://github.com/bertPB/mica/releases/latest/download/mica-setup.exe">Download for Windows</a> ·
   <a href="#documentation">Documentation</a>
 </p>
 
@@ -34,7 +35,8 @@ with its own git worktree and branch. Three work at the same time, and the rest 
 
 Pair a PC, and a session or project can use its files and shell once you approve that. A thread
 in a project can use several machines. In the picture it builds on one PC, copies the result to a
-test machine and runs it there. The PC needs the desktop app, or `mica-runner`, which has no window.
+test machine and runs it there. You switch it on in the desktop app, and it goes on with the window
+closed. `mica-runner`, the program that does the work, also runs on a PC without the app.
 A script sets up a Windows virtual machine where agents can also
 [see and operate the screen](docs/desktop.md#the-screen-of-a-vm), so they leave your own screen and
 mouse alone.
@@ -106,9 +108,48 @@ sessions and projects you allowed there. [More on the design](docs/architecture.
 
 ## Quick start
 
-You need [Bun](https://bun.sh) 1.3.14 or newer and an account or API key for a model provider.
-Pi itself is installed along with the other dependencies. The server is developed and used on Linux.
-macOS is untested, and on Windows the server needs WSL or Docker.
+You need an account or API key for a model provider. Then start with the
+[Windows app](#the-windows-app), or [run the server from source](#from-source).
+
+### The Windows app
+
+**[Download mica-setup.exe](https://github.com/bertPB/mica/releases/latest/download/mica-setup.exe)**
+for Windows 11 on an Intel or AMD processor.
+
+1. Open the file. Windows [warns about it](#the-warning-from-windows): click **More info**, then
+   **Run anyway**, and go through the installer.
+2. mica asks where your agents should run:
+   - **Set up a server on this PC.** The agents work here while this PC is on. mica downloads the server
+     (240 MB) and sets it up in the Windows Subsystem for Linux (WSL). If this PC has no WSL yet, that is
+     another 370 MB, Windows asks for permission once, and the PC usually has to restart.
+   - **Connect to a server you already have**, for example one in Docker. Enter its address and
+     a [pairing code](docs/docker.md#pair-a-browser), which you make on that server.
+3. In **Settings > Models & providers**, add a provider and sign in. Then choose a folder and a model, and
+   describe the work.
+
+mica looks for a new version when it starts and once a day, downloads it and offers it at the top of the
+window. One click then updates the app and the server on this PC. A server elsewhere is
+[updated there](docs/docker.md#updating).
+
+#### The warning from Windows
+
+Windows says "Windows protected your PC" and names an unknown publisher. It does that because mica is
+not signed with a certificate, which costs money every year, and because few people have downloaded it
+so far. It does not mean that something was found. Your browser can ask about the download as well, and
+then you have to choose to keep it.
+
+**With Smart App Control turned on, Windows blocks mica**, and there is no exception for a single app.
+It is on mostly on newer installations of Windows 11. You find it in Windows Security, under **App &
+browser control > Smart App Control settings**. Turning it off ends that protection for every app, so
+read
+[what Microsoft says about it](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions)
+first. The alternative is a server on another machine, with mica in your browser.
+
+### From source
+
+You need [Bun](https://bun.sh) 1.3.14 or newer. Pi itself is installed along with the other
+dependencies. The server is developed and used on Linux. macOS is untested, and on Windows the server
+needs WSL or Docker.
 
 ```bash
 git clone https://github.com/bertPB/mica.git
@@ -122,12 +163,14 @@ This opens mica at `http://127.0.0.1:30141` and pairs your browser with it. In
 **Settings > Models & providers**, add a provider and sign in. Then choose a folder and a model, and
 describe the work.
 
+### Next
+
 Signing in with a Claude account uses Pi's own login, and what you use through it is charged as extra
 usage, not to your Claude plan. What Anthropic
 [supports in other applications](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use)
-is an API key: set `ANTHROPIC_API_KEY` when you start the server.
+is an API key: set `ANTHROPIC_API_KEY` when you start the server from source or in Docker.
 
-From there you can:
+From here you can:
 
 - [run it in Docker](docs/docker.md) on a server or NAS, and reach it from your phone;
 - [build the desktop app](docs/desktop.md) for macOS, Linux or Windows;
@@ -152,6 +195,7 @@ roles.
 - [Running mica](docs/running.md): commands, pairing, and a separate server and UI
 - [Docker](docs/docker.md): installing, reverse proxy, credentials, backups and troubleshooting
 - [Desktop app and mica-runner](docs/desktop.md): building, pairing and working on a PC
+- [The server on a Windows PC](docs/local-server.md): what the app sets up, where it is and what agents can reach
 - [Architecture](docs/architecture.md): processes, authentication, storage and packages
 - [Development](docs/development.md): development servers and tests
 - [Security](SECURITY.md): how to report a problem

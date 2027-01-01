@@ -12,8 +12,13 @@ test("recovers from corruption and serializes changes without rewriting unchange
 		const store = new InterruptedWork(path);
 		await store.load();
 		expect(store.entries()).toEqual([]);
-		const work = { turn: true, planning: false, helpers: [] };
-		const helperWork = { turn: false, planning: true, helpers: [{ id: "helper" }] };
+		const work = { turn: true, queueParked: false, planning: false, helpers: [] };
+		const helperWork = {
+			turn: false,
+			queueParked: true,
+			planning: true,
+			helpers: [{ id: "helper" }],
+		};
 		await Promise.all([
 			store.set("one", work),
 			store.noteResume("one"),

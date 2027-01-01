@@ -1,7 +1,6 @@
-//! Stands in for the Windows side in tests on other systems. The desktop app and
-//! `mica-runner` both refuse to work on a PC there.
+//! Stands in for the Windows side in tests on other systems, where `mica-runner` refuses to work.
 
-use super::{json, now_ms, with_pc, RunControl, Value};
+use super::{json, now_ms, RunControl, Value};
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -13,15 +12,12 @@ pub(super) struct GrantPrompt {
 	pub(super) account: String,
 }
 
-pub(super) fn close_dialog() {}
-
 /// Allows a request whose title says so, and leaves any other open as a user who is away would.
-pub(super) fn consent(owner: isize, prompt: &GrantPrompt, grant_id: &str, expires_at: u64) -> bool {
+pub(super) fn consent(prompt: &GrantPrompt, expires_at: u64, is_open: &dyn Fn() -> bool) -> bool {
 	let GrantPrompt { title, project, server, account } = prompt;
-	eprintln!("dialog: owner {owner}, {title:?}, project {project}, from {server}, as {account}");
+	eprintln!("dialog: {title:?}, project {project}, from {server}, as {account}");
 	while !title.contains("allow") {
-		let open = with_pc(|pc| pc.pending.contains(grant_id)).unwrap_or(false);
-		if !open || now_ms() >= expires_at {
+		if !is_open() || now_ms() >= expires_at {
 			return false;
 		}
 		std::thread::sleep(Duration::from_millis(20));

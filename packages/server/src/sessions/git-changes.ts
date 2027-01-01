@@ -11,14 +11,15 @@ import {
 } from "@mica/protocol";
 import {
 	GitCommandError,
-	gitMessage,
 	optionalGit,
 	repositoryRoot,
 	requireDirectory,
 	runGit,
 	runGitTolerant,
+	withGitErrors,
 	withIndexLock,
 } from "./git-exec.ts";
+import { identityIsFixed } from "./git-identity.ts";
 
 const MAX_ROWS = 1000;
 const MAX_DIFF_BYTES = 1_000_000;
@@ -30,17 +31,6 @@ type Numstat = {
 	deletions: number;
 	countsUnknown: boolean;
 };
-
-function withGitErrors<T>(fallback: string, run: () => Promise<T>): Promise<T> {
-	return run().catch((error: unknown) => {
-		if (error instanceof GitCommandError) {
-			throw new MicaError("invalid_request", gitMessage(error, fallback), {
-				cause: error,
-			});
-		}
-		throw error;
-	});
-}
 
 function assertRepoRelative(path: string): void {
 	if (
@@ -459,6 +449,13 @@ export async function gitDiscard(input: string, paths: string[]): Promise<GitCha
 	});
 }
 
+/** Asked of git itself, because the text of a failed commit depends on the server's language. */
+async function hasIdentity(repoRoot: string): Promise<boolean> {
+	for (const ident of ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"])
+		if ((await optionalGit(repoRoot, ["var", ident])) === undefined) return false;
+	return true;
+}
+
 export async function gitCommit(input: string, message: string): Promise<GitCommitResult> {
 	return withGitErrors("could not commit changes", async () => {
 		const trimmedMessage = message.trim();
@@ -477,7 +474,18 @@ export async function gitCommit(input: string, message: string): Promise<GitComm
 			if (stagedPaths.length === 0) {
 				throw new MicaError("invalid_state", "nothing staged to commit");
 			}
-			await runGit(repoRoot, ["commit", "-m", trimmedMessage, "--", ...stagedPaths]);
+			try {
+				await runGit(repoRoot, ["commit", "-m", trimmedMessage, "--", ...stagedPaths]);
+			} catch (error) {
+				if (await hasIdentity(repoRoot)) throw error;
+				throw new MicaError(
+					"invalid_state",
+					identityIsFixed()
+						? "Commits need a name and an email address. Set GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME and GIT_COMMITTER_EMAIL in the server's environment."
+						: "Commits need a name and an email address. Set them in Settings > General > Git commits on the server.",
+					{ cause: error },
+				);
+			}
 			const commit = (await runGit(repoRoot, ["rev-parse", "HEAD"])).trim();
 			return { commit, changes: await gitChanges(cwd) };
 		});

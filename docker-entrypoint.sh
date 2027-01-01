@@ -174,6 +174,10 @@ if [ "$(id -u)" = "0" ]; then
 		cp "$GH_SOURCE" "$GH_CONFIG_DIR/hosts.yml"
 		chown -R "$PUID:$PGID" "$(dirname "$GH_CONFIG_DIR")"
 		chmod 600 "$GH_CONFIG_DIR/hosts.yml"
+		# Settings then shows this login and offers no change to it: the next start would undo
+		# a new one, and signing out would revoke the token on the host as well.
+		MICA_GH_LOGIN_MOUNTED=1
+		export MICA_GH_LOGIN_MOUNTED
 	fi
 
 	# Says the state directory has been resolved and migrated, so the re-exec below

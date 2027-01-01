@@ -182,7 +182,9 @@ describe("UiPreferencesStore", () => {
 			const store = new UiPreferencesStore(path);
 			await store.setSessionLeaf("s1", "entry-7");
 			await store.setSessionLeaf("s2", "entry-9");
-			await store.setSessionLeaf("s1", undefined);
+			void store.setSessionLeaf("s1", undefined);
+			expect(store.sessionLeaf("s1")).toBeUndefined();
+			await store.flush();
 
 			const reread = new UiPreferencesStore(path);
 			expect(reread.sessionLeaf("s1")).toBeUndefined();

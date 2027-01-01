@@ -14,13 +14,25 @@ import {
 	type GuiSettingDescriptor,
 	matchesGuiQuery,
 } from "../lib/gui-settings.ts";
+import { isLocalServer, useLocalServer } from "../lib/local-server.ts";
 import { modelKey } from "../lib/models.ts";
+import { hasThisPc } from "../lib/this-pc.ts";
 import { topLayer } from "../lib/top-layer.ts";
+import { useUpdate } from "../lib/update.ts";
 import { useStore } from "../store.ts";
 import { AgentsSettingsSection } from "./AgentsSettingsSection.tsx";
 import { BrowserSignInsSection } from "./BrowserSignInsSettings.tsx";
+import { GitHubLoginRows, gitHubLoginDescription, useGitHubLogin } from "./GitHubLoginSettings.tsx";
+import { GitIdentityRows, useGitIdentity } from "./GitIdentitySettings.tsx";
+import {
+	LOCAL_SERVER_TERMS,
+	LOCAL_SERVER_TITLE,
+	type LocalServerActions,
+	LocalServerRows,
+} from "./LocalServerSettings.tsx";
 import { MarketplaceSettingsSection } from "./MarketplaceSettingsSection.tsx";
 import { McpSettingsSection } from "./McpSettingsSection.tsx";
+import { UPDATE_TERMS, UPDATE_TITLE, UpdateRows } from "./MicaUpdate.tsx";
 import { ModelsSettingsSection, matchesModelQuery } from "./ModelsSettingsSection.tsx";
 import { matchesProviderQuery, ProvidersSettingsSection } from "./ProvidersSettingsSection.tsx";
 import { SettingsNav } from "./SettingsNav.tsx";
@@ -106,6 +118,8 @@ export function groupGuiSettings(
 const PC_SETTINGS_TERMS =
 	"this pc allow agent sessions on this pc default folder for new clones repository roots";
 
+const GIT_IDENTITY_TITLE = "Git commits on the server";
+
 /** Calls `proceed`, after asking first when that would lose an unsaved edit. */
 export type SettingsLeaveGuard = (proceed: () => void) => void;
 
@@ -117,6 +131,8 @@ type Props = {
 	frame?: { nav: HTMLElement; page: HTMLElement; width: number };
 	/* Lets the app ask before something outside Settings replaces it. */
 	guardRef?: MutableRefObject<SettingsLeaveGuard>;
+	initialGroup?: SettingsGroup;
+	localServer?: LocalServerActions | undefined;
 };
 
 /**
@@ -125,9 +141,18 @@ type Props = {
  * The server keeps descriptors hand-authored because base Pi has no runtime schema.
  * The browser-owned sections add the controls that do not belong in a settings file.
  */
-export function SettingsDialog({ snapshot, error, onSet, onClose, frame, guardRef }: Props) {
+export function SettingsDialog({
+	snapshot,
+	error,
+	onSet,
+	onClose,
+	frame,
+	guardRef,
+	initialGroup = "General",
+	localServer,
+}: Props) {
 	const present = useIsPresent();
-	const [group, setGroup] = useState<SettingsGroup>("General");
+	const [group, setGroup] = useState<SettingsGroup>(initialGroup);
 	const [section, setSection] = useState("");
 	const pageRef = useRef<HTMLDivElement>(null);
 	const client = useStore((state) => state.client);
@@ -154,6 +179,10 @@ export function SettingsDialog({ snapshot, error, onSet, onClose, frame, guardRe
 	const loadProviderAuth = useStore((state) => state.loadProviderAuth);
 	const providerAuthError = useStore((state) => state.providerAuthError);
 	const providerErrorMessage = providerAuthError?.message;
+	const githubLogin = useGitHubLogin();
+	const gitIdentity = useGitIdentity(githubLogin?.account);
+	const local = useLocalServer((state) => state.local);
+	const connectedUrl = useStore((state) => state.activeConnection?.serverUrl);
 	/*
 	 * Global, because that is where nearly every setting is actually kept. Opening on
 	 * the project scope showed a file most projects do not have, so the panel's first
@@ -190,9 +219,11 @@ export function SettingsDialog({ snapshot, error, onSet, onClose, frame, guardRe
 		leave(onClose);
 	}, [leave, onClose]);
 
+	// The store drops the list with the connection, and Settings can be open before there is one.
+	const connected = useStore((state) => state.status === "open");
 	useEffect(() => {
-		void loadProviderAuth();
-	}, [loadProviderAuth]);
+		if (connected) void loadProviderAuth();
+	}, [connected, loadProviderAuth]);
 
 	const framed = frame !== undefined;
 	useBackClose(!framed && leaving === null, requestClose);
@@ -285,6 +316,7 @@ export function SettingsDialog({ snapshot, error, onSet, onClose, frame, guardRe
 		};
 	}, [snapshot, scope, values]);
 
+	const hasUpdate = useUpdate((state) => state.update !== null);
 	const q = query.trim();
 	const needle = q.toLowerCase();
 	const entries: SettingsEntry[] = [];
@@ -296,8 +328,20 @@ export function SettingsDialog({ snapshot, error, onSet, onClose, frame, guardRe
 			title: part.group,
 			content: part.items.map((item) => <GuiSettingRow key={item.key} descriptor={item} />),
 		});
-	if (client?.pcBridge && (!q || PC_SETTINGS_TERMS.includes(needle))) {
-		entries.push({ group: "General", title: "This PC", content: <ThisPcRows /> });
+	if (hasUpdate && (!q || UPDATE_TERMS.includes(needle)))
+		entries.push({ group: "General", title: UPDATE_TITLE, content: <UpdateRows /> });
+	if (localServer && local?.url && (!q || LOCAL_SERVER_TERMS.includes(needle)))
+		entries.push({
+			group: "General",
+			title: LOCAL_SERVER_TITLE,
+			content: <LocalServerRows actions={localServer} />,
+		});
+	if (hasThisPc() && (!q || PC_SETTINGS_TERMS.includes(needle))) {
+		entries.push({
+			group: "General",
+			title: "This PC",
+			content: <ThisPcRows withAccess={!isLocalServer(local, connectedUrl)} />,
+		});
 		entries.push({
 			group: "General",
 			title: "Repository roots",
@@ -305,6 +349,23 @@ export function SettingsDialog({ snapshot, error, onSet, onClose, frame, guardRe
 			content: <PcRootsSection />,
 		});
 	}
+	if (githubLogin && (!q || "github sign in account login".includes(needle)))
+		entries.push({
+			group: "General",
+			title: "GitHub",
+			description: gitHubLoginDescription(githubLogin),
+			content: <GitHubLoginRows login={githubLogin} />,
+		});
+	if (
+		gitIdentity &&
+		(!q || `${GIT_IDENTITY_TITLE} name email address`.toLowerCase().includes(needle))
+	)
+		entries.push({
+			group: "General",
+			title: GIT_IDENTITY_TITLE,
+			description: gitIdentity.identity.fixed ? "Set by the server's environment." : undefined,
+			content: <GitIdentityRows {...gitIdentity} />,
+		});
 	if (!q || "browser sign-ins".includes(needle))
 		entries.push({
 			group: "General",

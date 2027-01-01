@@ -25,7 +25,7 @@ const WATCH_STATUS: Record<
 	stopped: { mark: "stopped" },
 };
 
-export function watchFailed(watch: GitHubWatch): boolean {
+export function watchFailed(watch: Pick<GitHubWatch, "status">): boolean {
 	return WATCH_STATUS[watch.status].mark === "error";
 }
 

@@ -5,8 +5,8 @@ import {
 	memo,
 	useContext,
 	useEffect,
+	useReducer,
 	useRef,
-	useState,
 	useSyncExternalStore,
 } from "react";
 import ReactMarkdown, {
@@ -203,25 +203,27 @@ const TRANSCRIPT_COMPONENTS: Components = {
  * so a long answer cost more per token the longer it got. A 600-line reply kept the
  * tab busy for minutes after it finished, events queued behind the parses, and the
  * page stopped answering. The first value and the last one are always drawn.
+ *
+ * Text that is due is taken up in the render that brings it. Set from the effect, it asked for
+ * another render after every delta, and on a page too slow to keep up React took fifty of
+ * those in a row for an endless loop.
  */
 function useSettledText(text: string): string {
-	const [shown, setShown] = useState(text);
-	const drawnAt = useRef(0);
+	const drawn = useRef({ text, at: 0 });
+	const [, redraw] = useReducer((count: number) => count + 1, 0);
+	// ponytail: interval from length, not measured parse time; measure it if replies still lag.
+	const due = drawn.current.at + 50 + text.length / 100;
+	if (text !== drawn.current.text && performance.now() >= due)
+		drawn.current = { text, at: performance.now() };
+	const shown = drawn.current.text;
 	useEffect(() => {
 		if (text === shown) return;
-		// ponytail: interval from length, not measured parse time; measure it if replies still lag.
-		const wait = drawnAt.current + 50 + text.length / 100 - performance.now();
-		const draw = () => {
-			drawnAt.current = performance.now();
-			setShown(text);
-		};
-		if (wait <= 0) {
-			draw();
-			return;
-		}
-		const timer = setTimeout(draw, wait);
+		const timer = setTimeout(() => {
+			drawn.current = { text, at: performance.now() };
+			redraw();
+		}, due - performance.now());
 		return () => clearTimeout(timer);
-	}, [text, shown]);
+	}, [text, shown, due]);
 	return shown;
 }
 

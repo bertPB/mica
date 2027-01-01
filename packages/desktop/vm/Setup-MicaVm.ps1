@@ -972,6 +972,8 @@ function Connect-Runner {
     Invoke-Guest { Remove-Item "$env:LOCALAPPDATA\Programs\mica-runner\paired" -ErrorAction SilentlyContinue }
     # Before the code is made, because it expires.
     Wait-GuestDesktop
+    # Otherwise a server it was paired with before could still use the VM, and nobody would be asked.
+    Invoke-Runner @('unpair') | Out-Null
     Write-Host 'In mica, choose "Devices" in the menu with the name of the connection, and then "Create pairing code". It works for five minutes.'
     while ($true) {
         $link = (Read-Host 'Paste the pair link or code').Trim().Trim('"')

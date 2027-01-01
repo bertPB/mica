@@ -19,6 +19,8 @@ type Extra = {
 type Fixture = {
 	/** Show a turn for each number: a command, and an answer of that many paragraphs. */
 	show: (answers: readonly number[], extra?: Extra) => void;
+	/** Show one after the other as a busy page does, with no frame or timer in between. */
+	burst: (shows: readonly (readonly number[])[]) => void;
 	/** Where everything stands now. */
 	read: () => {
 		/** The strips on screen, in the stack and in the conversation. */
@@ -36,9 +38,10 @@ async function open() {
 	const page = await suite.blankPage();
 	await page.setViewportSize({ width: 1000, height: 700 });
 	await page.evaluate(async () => {
-		const [reactUrl, domUrl, motionUrl, chatUrl, timelineUrl, cssUrl] = [
+		const [reactUrl, clientUrl, domUrl, motionUrl, chatUrl, timelineUrl, cssUrl] = [
 			"/node_modules/.vite/deps/react.js",
 			"/node_modules/.vite/deps/react-dom_client.js",
+			"/node_modules/.vite/deps/react-dom.js",
 			"/node_modules/.vite/deps/motion_react.js",
 			"/src/components/ChatView.tsx",
 			"/src/lib/timeline.ts",
@@ -46,7 +49,8 @@ async function open() {
 		];
 		await import(cssUrl as string);
 		const React = (await import(reactUrl as string)).default;
-		const { createRoot } = (await import(domUrl as string)).default;
+		const { createRoot } = (await import(clientUrl as string)).default;
+		const { flushSync } = (await import(domUrl as string)).default;
 		const { LazyMotion, domAnimation } = await import(motionUrl as string);
 		const { ChatView } = await import(chatUrl as string);
 		const { applyHistory, emptyTimeline } = await import(timelineUrl as string);
@@ -149,6 +153,9 @@ async function open() {
 				// As in the app: without it a run that opens stays at no height.
 				root.render(React.createElement(LazyMotion, { features: domAnimation }, view));
 			},
+			burst: (shows) => {
+				for (const answers of shows) flushSync(() => fixture.show(answers));
+			},
 			read: () => {
 				const box = reader().getBoundingClientRect();
 				const group = reader().querySelector(".chat-view__turns")?.getBoundingClientRect();
@@ -228,6 +235,48 @@ test("turns stand in the middle until they fill the height, then the oldest ones
 		expect(full.folds.length).toBeLessThanOrEqual(4);
 		expect(full.atEnd).toBe(true);
 		expect(Object.keys(full.slips)).toContain("question 9");
+	} finally {
+		await page.close();
+	}
+});
+
+test("a page behind on messages draws them all", async () => {
+	const { page, show, read } = await open();
+	try {
+		await show(1);
+		await page.evaluate(() => {
+			const { fixture } = window as unknown as { fixture: Fixture };
+			fixture.burst(Array.from({ length: 60 }, (_, more) => Array(more + 2).fill(1)));
+		});
+		const after = await read();
+		expect(Object.keys(after.slips)).toContain("question 61");
+		expect(after.atEnd).toBe(true);
+	} finally {
+		await page.close();
+	}
+});
+
+test("a page too slow for the text that streams in draws all of it", async () => {
+	const { page, show, read } = await open();
+	try {
+		await show(1);
+		await page.evaluate(() => {
+			const { fixture } = window as unknown as { fixture: Fixture };
+			// Every draw takes longer than the wait between two of them.
+			const real = performance.now.bind(performance);
+			let late = 0;
+			performance.now = () => {
+				late += 200;
+				return real() + late;
+			};
+			try {
+				fixture.burst(Array.from({ length: 60 }, (_, more) => [more + 2]));
+			} finally {
+				performance.now = () => real() + late;
+			}
+		});
+		expect((await read()).atEnd).toBe(true);
+		expect(await page.getByText("answer 1", { exact: true }).count()).toBe(61);
 	} finally {
 		await page.close();
 	}

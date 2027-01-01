@@ -1,41 +1,108 @@
-//! What the runner keeps in `%LOCALAPPDATA%\mica-runner`: the pairing, whether to ask before
-//! agents get access, and a log.
+//! What the runner keeps in `%LOCALAPPDATA%\mica-runner`: which servers may use this PC and how,
+//! what it says about them while it runs, and a log.
 
+use std::cell::RefCell;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
+use std::time::Duration;
 
+use mica_pc::Settings;
 use serde::{Deserialize, Serialize};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
 const LOG_BYTES: u64 = 1024 * 1024;
+const CONFIG: &str = "servers.bin";
+/// The one pairing and its confirmation mode, as runners before `servers.bin` kept them.
+const OLD_PAIRING: &str = "pairing.bin";
+const OLD_CONFIRMATION: &str = "confirmation";
 
-#[derive(Serialize, Deserialize)]
-pub struct Pairing {
+/// A server this PC is paired with. Sealed as one, so that no part can be swapped alone.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub struct Server {
 	pub server: String,
 	pub device: String,
 	pub credential: String,
+	/// Agents of this server may work here.
+	pub allowed: bool,
+	/// Nobody is asked before they get access. Only `mica-runner allow always` sets it.
+	pub always: bool,
 }
 
-/// What is true for as long as this user's runner holds a file open.
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub struct Config {
+	pub servers: Vec<Server>,
+	/// None until the user chose folders.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub settings: Option<Settings>,
+}
+
+impl Config {
+	pub fn server(&self, server: &str) -> Option<&Server> {
+		self.servers.iter().find(|entry| entry.server == server)
+	}
+
+	/// Add a server that was just paired, or give a known one its new credential.
+	pub fn paired(&mut self, server: &str, device: String, credential: String) {
+		let always = self.server(server).is_some_and(|entry| entry.always);
+		self.servers.retain(|entry| entry.server != server);
+		self.servers.push(Server { server: server.into(), device, credential, allowed: true, always });
+	}
+
+	pub fn is_used(&self) -> bool {
+		self.servers.iter().any(|entry| entry.allowed)
+	}
+}
+
+/// What a running runner last learned about a server, for the desktop app to show.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Status {
+	/// Under which id the server offers this PC.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub device_id: Option<String>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub problem: Option<String>,
+	/// Only pairing again helps.
+	pub refused: bool,
+}
+
+/// What is true for as long as a process of this user holds a file open.
 #[derive(Clone, Copy)]
-pub enum Fact {
+pub enum Fact<'a> {
 	Running,
+	/// The running one is new enough to change with its own file, `servers.bin` and the rest.
+	Follows,
+	/// It may still have something running for this server.
+	Serving(&'a str),
 	/// The server took this machine as a PC and still answers.
-	Connected,
+	Connected(&'a str),
+	Saving,
 }
 
-impl Fact {
-	fn file(self) -> &'static str {
+impl Fact<'_> {
+	fn file(self) -> String {
 		match self {
-			Self::Running => "running",
-			Self::Connected => "connected",
+			Self::Running => "running".into(),
+			Self::Follows => "follows".into(),
+			Self::Serving(server) => file_for("serving", server),
+			Self::Connected(server) => file_for("connected", server),
+			Self::Saving => "saving".into(),
 		}
 	}
 }
 
-pub struct Store(PathBuf);
+fn file_for(kind: &str, server: &str) -> String {
+	let plain = |letter: char| letter.is_ascii_alphanumeric() || matches!(letter, '.' | '-');
+	format!("{kind}-{}", server.replace(|letter| !plain(letter), "_"))
+}
+
+pub struct Store {
+	folder: PathBuf,
+	/// Read many times a minute, and Windows decrypts it each time.
+	last: RefCell<Option<(Vec<u8>, Config)>>,
+}
 
 impl Store {
 	pub fn open() -> Result<Self, String> {
@@ -46,42 +113,89 @@ impl Store {
 	fn at(folder: PathBuf) -> Result<Self, String> {
 		fs::create_dir_all(&folder)
 			.map_err(|error| format!("Cannot create {}: {error}", folder.display()))?;
-		Ok(Self(folder))
+		Ok(Self { folder, last: RefCell::new(None) })
 	}
 
-	/// The saved pairing as it is on disk, to notice another one.
-	pub fn sealed(&self) -> Option<Vec<u8>> {
-		fs::read(self.0.join("pairing.bin")).ok()
-	}
-
-	/// The server and its credential are sealed as one, so neither can be swapped alone.
-	pub fn unseal(sealed: &[u8]) -> Result<Pairing, String> {
-		os::unprotect(sealed)
-			.and_then(|bytes| serde_json::from_slice(&bytes).ok())
-			.ok_or_else(|| "This Windows account cannot read the saved pairing. Pair again.".into())
-	}
-
-	pub fn save_pairing(&self, pairing: &Pairing) -> Result<(), String> {
-		let bytes = serde_json::to_vec(pairing).map_err(|error| error.to_string())?;
-		self.replace("pairing.bin", &os::protect(&bytes).ok_or("Windows could not encrypt the pairing")?)
-	}
-
-	/// Anything but the exact word, also a file that cannot be read, means ask.
-	pub fn always_allow(&self) -> bool {
-		fs::read(self.0.join("confirmation")).is_ok_and(|mode| mode == b"always")
-	}
-
-	pub fn set_always_allow(&self, always: bool) -> Result<(), String> {
-		// A runner that reads just while the file is replaced would see ask and end all access.
-		if always && self.always_allow() {
-			return Ok(());
+	pub fn read(&self) -> Result<Config, String> {
+		// Somebody may replace it at this moment.
+		for _ in 0..5 {
+			match fs::read(self.folder.join(CONFIG)) {
+				Ok(sealed) => return self.unseal(sealed),
+				Err(error) if error.kind() == std::io::ErrorKind::NotFound => return self.read_old(),
+				Err(_) => std::thread::sleep(Duration::from_millis(20)),
+			}
 		}
-		self.replace("confirmation", if always { b"always" } else { b"ask" })
+		Err(format!("Cannot read {}", self.folder.join(CONFIG).display()))
+	}
+
+	fn unseal(&self, sealed: Vec<u8>) -> Result<Config, String> {
+		if let Some((_, config)) = self.last.borrow().as_ref().filter(|(last, _)| *last == sealed) {
+			return Ok(config.clone());
+		}
+		let config: Config = open_sealed(&sealed)?;
+		*self.last.borrow_mut() = Some((sealed, config.clone()));
+		Ok(config)
+	}
+
+	fn read_old(&self) -> Result<Config, String> {
+		#[derive(Deserialize)]
+		struct Pairing {
+			server: String,
+			device: String,
+			credential: String,
+		}
+		let Ok(sealed) = fs::read(self.folder.join(OLD_PAIRING)) else { return Ok(Config::default()) };
+		let Pairing { server, device, credential } = open_sealed(&sealed)?;
+		// Anything but the exact word means ask.
+		let always =
+			fs::read(self.folder.join(OLD_CONFIRMATION)).is_ok_and(|mode| mode == b"always");
+		let server = Server { server, device, credential, allowed: true, always };
+		Ok(Config { servers: vec![server], settings: None })
+	}
+
+	/// Change what is saved. Two programs that do so at once take turns.
+	pub fn update(&self, change: impl FnOnce(&mut Config)) -> Result<Config, String> {
+		let _turn = self.hold_soon(Fact::Saving).ok_or("Another program is changing the settings")?;
+		let mut config = self.read()?;
+		change(&mut config);
+		let bytes = serde_json::to_vec(&config).map_err(|error| error.to_string())?;
+		self.replace(CONFIG, &os::protect(&bytes).ok_or("Windows could not encrypt the settings")?)?;
+		for old in [OLD_PAIRING, OLD_CONFIRMATION] {
+			let _ = fs::remove_file(self.folder.join(old));
+		}
+		Ok(config)
+	}
+
+	/// Before pairing, which is the way out when Windows can no longer decrypt what is saved.
+	pub fn drop_unreadable(&self) {
+		for name in [CONFIG, OLD_PAIRING] {
+			let path = self.folder.join(name);
+			if fs::read(&path).is_ok_and(|sealed| os::unprotect(&sealed).is_none()) {
+				let _ = fs::remove_file(path);
+			}
+		}
+	}
+
+	pub fn status(&self, server: &str) -> Status {
+		fs::read(self.folder.join(file_for("status", server)))
+			.ok()
+			.and_then(|bytes| serde_json::from_slice(&bytes).ok())
+			.unwrap_or_default()
+	}
+
+	pub fn set_status(&self, server: &str, status: &Status) {
+		if *status != self.status(server) {
+			let _ = self.replace(&file_for("status", server), &serde_json::to_vec(status).unwrap_or_default());
+		}
+	}
+
+	pub fn remove(&self) {
+		let _ = fs::remove_dir_all(&self.folder);
 	}
 
 	fn replace(&self, name: &str, bytes: &[u8]) -> Result<(), String> {
-		let path = self.0.join(name);
-		let next = self.0.join(format!("{name}.new"));
+		let path = self.folder.join(name);
+		let next = self.folder.join(format!("{name}.new"));
 		fs::write(&next, bytes)
 			.and_then(|()| fs::rename(&next, &path))
 			.map_err(|error| format!("Cannot save {}: {error}", path.display()))
@@ -90,11 +204,33 @@ impl Store {
 	/// None when another process holds this. Windows releases it when the holder ends, however
 	/// that happens, so it never says more than is true.
 	pub fn hold(&self, fact: Fact) -> Option<File> {
-		os::hold(&self.0.join(fact.file()))
+		os::hold(&self.folder.join(fact.file()))
+	}
+
+	/// A process that looks at this moment is in the way for an instant.
+	pub fn hold_soon(&self, fact: Fact) -> Option<File> {
+		(0..20).find_map(|_| {
+			self.hold(fact).or_else(|| {
+				std::thread::sleep(Duration::from_millis(50));
+				None
+			})
+		})
 	}
 
 	pub fn is_held(&self, fact: Fact) -> bool {
-		os::is_held(&self.0.join(fact.file()))
+		os::is_held(&self.folder.join(fact.file()))
+	}
+
+	/// Wait until the fact is so, or is no longer so.
+	pub fn becomes(&self, fact: Fact, held: bool, within: Duration) -> bool {
+		let until = std::time::Instant::now() + within;
+		while self.is_held(fact) != held {
+			if std::time::Instant::now() >= until {
+				return false;
+			}
+			std::thread::sleep(Duration::from_millis(50));
+		}
+		true
 	}
 
 	pub fn log(&self, line: &str) {
@@ -102,9 +238,9 @@ impl Store {
 		let at = at.and_then(|at| at.format(&Rfc3339).ok()).unwrap_or_default();
 		let line = format!("{at} {line}\n");
 		let _ = std::io::stderr().write_all(line.as_bytes());
-		let path = self.0.join("runner.log");
+		let path = self.folder.join("runner.log");
 		if fs::metadata(&path).is_ok_and(|file| file.len() >= LOG_BYTES) {
-			let _ = fs::rename(&path, self.0.join("runner.old.log"));
+			let _ = fs::rename(&path, self.folder.join("runner.old.log"));
 		}
 		let _ = OpenOptions::new()
 			.create(true)
@@ -112,6 +248,12 @@ impl Store {
 			.open(&path)
 			.and_then(|mut file| file.write_all(line.as_bytes()));
 	}
+}
+
+fn open_sealed<T: serde::de::DeserializeOwned>(sealed: &[u8]) -> Result<T, String> {
+	os::unprotect(sealed)
+		.and_then(|bytes| serde_json::from_slice(&bytes).ok())
+		.ok_or_else(|| "This Windows account cannot read the saved pairing. Pair again".into())
 }
 
 #[cfg(windows)]
@@ -198,38 +340,52 @@ mod tests {
 		Store::at(folder).unwrap()
 	}
 
-	#[test]
-	fn it_asks_until_the_user_says_always_and_after_anything_else() {
-		let store = store("mode");
-		assert!(!store.always_allow());
-		store.set_always_allow(true).unwrap();
-		assert!(store.always_allow());
-		store.set_always_allow(false).unwrap();
-		assert!(!store.always_allow());
-		fs::write(store.0.join("confirmation"), "always?").unwrap();
-		assert!(!store.always_allow());
-		fs::remove_dir_all(store.0).unwrap();
+	fn done(store: Store) {
+		fs::remove_dir_all(store.folder).unwrap();
 	}
 
 	#[test]
-	fn a_pairing_comes_back_as_saved_and_a_damaged_one_is_refused() {
-		let store = store("pairing");
-		assert!(store.sealed().is_none());
-		let pairing = Pairing {
-			server: "https://mica.example".into(),
-			device: "VM".into(),
-			credential: "pch_secret".into(),
-		};
-		store.save_pairing(&pairing).unwrap();
-		let sealed = store.sealed().unwrap();
-		if cfg!(windows) {
-			assert!(!sealed.windows(6).any(|bytes| bytes == b"secret"));
+	fn a_pairing_from_before_keeps_its_always_and_can_be_used_by_the_old_program_until_a_change() {
+		let store = store("old");
+		let old = r#"{"server":"https://a.example","device":"VM","credential":"pch_secret"}"#;
+		let seal = || fs::write(store.folder.join(OLD_PAIRING), os::protect(old.as_bytes()).unwrap());
+		seal().unwrap();
+		for (mode, always) in [(None, false), (Some("always"), true), (Some("always?"), false)] {
+			if let Some(mode) = mode {
+				fs::write(store.folder.join(OLD_CONFIRMATION), mode).unwrap();
+			}
+			let config = store.read().unwrap();
+			assert!(matches!(&config.servers[..], [server] if server.allowed && server.always == always
+				&& server.server == "https://a.example" && server.credential == "pch_secret"));
 		}
-		let back = Store::unseal(&sealed).unwrap();
-		assert_eq!(back.server, pairing.server);
-		assert_eq!(back.credential, pairing.credential);
-		assert!(Store::unseal(&sealed[1..]).is_err());
-		fs::remove_dir_all(store.0).unwrap();
+		fs::write(store.folder.join(OLD_CONFIRMATION), "always").unwrap();
+		assert!(store.folder.join(OLD_PAIRING).exists());
+		store.update(|config| config.settings = Some(Settings::default())).unwrap();
+		assert!(!store.folder.join(OLD_PAIRING).exists());
+		assert!(!store.folder.join(OLD_CONFIRMATION).exists());
+		assert!(store.read().unwrap().servers[0].always);
+		done(store);
+	}
+
+	#[test]
+	fn each_server_is_kept_sealed_and_a_new_one_is_asked_about() {
+		let store = store("servers");
+		store.update(|config| config.paired("https://a.example", "PC".into(), "pch_secret".into())).unwrap();
+		store.update(|config| config.servers[0].always = true).unwrap();
+		store.update(|config| config.paired("https://b.example", "PC".into(), "pch_b".into())).unwrap();
+		let config = store.update(|config| config.paired("https://a.example", "PC".into(), "pch_new".into())).unwrap();
+		let of = |server: &str| config.server(server).unwrap();
+		assert_eq!(config.servers.len(), 2);
+		assert!(of("https://a.example").always && of("https://a.example").credential == "pch_new");
+		assert!(!of("https://b.example").always);
+		let sealed = fs::read(store.folder.join(CONFIG)).unwrap();
+		if cfg!(windows) {
+			assert!(!sealed.windows(4).any(|bytes| bytes == b"pch_"));
+		}
+		fs::write(store.folder.join(CONFIG), &sealed[1..]).unwrap();
+		assert!(store.read().is_err());
+		assert!(store.update(|_| {}).is_err());
+		done(store);
 	}
 
 	#[test]
@@ -238,11 +394,11 @@ mod tests {
 		assert!(!store.is_held(Fact::Running));
 		let running = store.hold(Fact::Running).unwrap();
 		assert!(store.is_held(Fact::Running));
-		assert!(!store.is_held(Fact::Connected));
+		assert!(!store.is_held(Fact::Serving("https://a.example")));
 		assert!(store.hold(Fact::Running).is_none());
 		drop(running);
 		assert!(!store.is_held(Fact::Running));
-		fs::remove_dir_all(store.0).unwrap();
+		done(store);
 	}
 
 	#[test]
@@ -252,9 +408,9 @@ mod tests {
 		for _ in 0..7 {
 			store.log(&line);
 		}
-		let size = |name: &str| fs::metadata(store.0.join(name)).unwrap().len();
+		let size = |name: &str| fs::metadata(store.folder.join(name)).unwrap().len();
 		assert!(size("runner.log") < 2 * LOG_BYTES);
 		assert!(size("runner.old.log") < 2 * LOG_BYTES);
-		fs::remove_dir_all(store.0).unwrap();
+		done(store);
 	}
 }

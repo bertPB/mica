@@ -12,8 +12,13 @@ the two cannot drift apart.
 - A window of its own, with its size and position remembered between runs.
 - Links in a transcript open in your real browser instead of doing nothing.
 - A `mica://pair` link pairs the app with a server.
+- On Windows, it can [set up a server on this PC](#a-server-on-this-pc), and let agents
+  [work on this PC](#let-agents-work-on-this-pc).
 
 ## What you need to build it
+
+For Windows there is a [finished installer](https://github.com/bertPB/mica/releases/latest), which the
+[README](../README.md#the-windows-app) explains. Build it yourself for macOS and Linux, or to change it.
 
 Bun, for the UI, and Rust with the platform build tools.
 
@@ -52,10 +57,74 @@ builds are quick. The result lands in
 `packages/desktop/src-tauri/target/release/bundle/`, as a `.dmg` and a `.app` on macOS,
 a `.deb` and an AppImage on Linux, and an installer on Windows.
 
+On Windows this also builds `mica-runner.exe` and puts it in the installer, with `licences.txt`: the
+licences of every library in the app and the runner. When a library has no licence text in its package, the
+build stops and names it. Add the text of its repository to `packages/desktop/licences-extra.txt`. To compile and pack in two
+steps, run `bun run --cwd packages/desktop build --no-bundle` and then
+`bun run --cwd packages/desktop bundle`.
+
+## A server on this PC
+
+At its first start on Windows 11, a released app asks where your agents should run. "Set up a server on this PC"
+installs one in WSL, connects to it and opens Settings, where you sign in to a model provider. The download
+is about 240 MB, or 610 MB when WSL is missing. Windows then asks for permission, and usually has to
+restart.
+
+- **The question about your Windows folders** decides whether `mica-runner` may work for this server without
+  asking each time. See [Let agents work on this PC](#let-agents-work-on-this-pc). After "No", agents only reach the
+  server's own space.
+- **Git.** Agents commit with the name and email Windows' git has. When it has none, the setup asks. After "Yes" it
+  also offers to install Git for Windows if that is missing, for your account only.
+- **You can close the window.** The setup goes on, and Windows tells you when it is done. After a restart or a
+  shutdown it goes on when you open mica.
+- **The server starts when you sign in to Windows**, and runs while the app is closed. The app starts it again when it
+  has lost the connection to it.
+- **Settings > General > Server on this PC** stops, starts and removes it, and changes the answer about your Windows
+  folders. How to remove what an uninstalled app left: [local-server.md](local-server.md#remove-it).
+
+An app you build yourself has the version `0.0.0` and no release to download from, so it offers neither this nor
+[updates](#updates). To try them, build with a configuration of your own:
+
+```json
+{
+  "version": "0.9.0",
+  "plugins": {
+    "releases": { "url": "http://127.0.0.1:8099" },
+    "updater": { "pubkey": "<the public key from tauri signer generate>" }
+  }
+}
+```
+
+```bash
+bun run --cwd packages/desktop build --config test.json
+```
+
+The app reads `<url>/download/v<version>/latest.json` for the signatures in `server.base.signature`,
+`server.bundle.signature` and `platforms.windows-x86_64.signature`, and beside it the two files of
+[local-server.md](local-server.md#build-it) and `mica-setup.exe`. `<url>/latest/download/latest.json` names the newest
+version. Sign the files with `bunx @tauri-apps/cli@2.13.1 signer sign --app-version <version>`: the name of the file and the
+version have to be in the signature.
+
+## Updates
+
+A released app on Windows looks for a new version when it starts and once a day. It asks GitHub for one small file and
+sends nothing about you or your PC. It downloads the new version and then says so in the title strip and in
+Settings > General > This app. Nothing is installed until you click **Update**.
+
+- **One click updates the server on this PC too**, if you have one, and that first. The server restarts, so commands that
+  are running on it are cut off, and mica asks before that. The agents go on afterwards.
+- **Over a metered connection** the server is not downloaded by itself. Settings then has Download.
+- **When something fails**, mica goes back to what worked and says what happened. That is also so when the PC was
+  turned off in the middle: opening mica finishes it or goes back. If only the server cannot be updated, you can update
+  the app alone.
+- **Another server is never updated from here**, for example one in Docker. When a new app would no longer fit the server you are
+  connected to, mica says so before the update. When they do not fit, it says which of the two is older.
+- Each Windows account has its own app and server, and updates them by itself.
+
 ## Pair it with a server
 
-The app starts on the connection screen, the same one the browser shows. You need the
-server address and a one-use pairing code.
+To connect to a server you already have, you need its address and a one-use pairing code. The screen for it is the
+one the browser shows.
 
 Get a code from the machine that runs the server:
 
@@ -180,12 +249,37 @@ Its patterns are prefixes only, and they are matched against the whole request l
 including the query. Avoid Basic Auth here in any case, because Safari does not send
 cached credentials on a WebSocket handshake.
 
+## Let agents work on this PC
+
+Turn on "Allow agent sessions on this PC" in Settings, in the app on Windows. The agent stays on the
+server. Its shell and file operations run here, as your Windows user, by `mica-runner`, a program without
+a window that the app installs and pairs by itself.
+
+- **The window is not needed for it.** Work goes on while the window is closed or reloaded, and
+  `mica-runner` starts again when you sign in to Windows. The dialog that asks for your approval appears
+  without the window too.
+- **The switch is for the server you are connected to.** Turning it off stops what that server's agents run
+  here before the switch moves. When no server may use this PC, `mica-runner` ends and no longer starts.
+- **Settings says so when it does not run or cannot connect**, and offers what helps.
+- **Installing a newer app does not end a command.** `mica-runner` stays on the old version until nothing
+  runs any more, and then changes to the one the app brought. That happens when the app is opened after
+  the update. Approvals are forgotten then, so each session or project asks once more.
+- **For the server on this PC** the switch is in Settings > Server on this PC, and turning it on means without asking
+  each time.
+- **Uninstalling the app** stops and removes `mica-runner`, if the app installed it. "Delete the application
+  data" also removes its pairings.
+- In Devices, the app and its `mica-runner` are one entry. Revoking it ends both.
+
+It needs a server that knows this. An older one still works for everything else, and Settings says that it
+has to be updated.
+
 ## mica-runner: a PC without the app
 
-`mica-runner.exe` offers a Windows machine to sessions and projects without a window. The agent
-stays on the server, as with the app; only its shell and file operations run on the machine.
+A Windows machine can also be offered to sessions and projects without the app. You then install and
+pair `mica-runner.exe` yourself.
 
-Build it on Windows, from the checkout. It needs Rust and the Visual Studio C++ build tools, not
+`mica-runner.exe` is one of the files of each [release](https://github.com/bertPB/mica/releases/latest), or
+build it on Windows, from the checkout. That needs Rust and the Visual Studio C++ build tools, not
 Bun or WebView2 for the program itself:
 
 ```powershell
@@ -193,14 +287,18 @@ bun run --cwd packages/desktop build:runner
 ```
 
 The result is `packages/desktop/runner/target/release/mica-runner.exe`, one file that runs on a
-fresh Windows. Without Bun, run `cargo build --release` in `packages/desktop/runner`.
+fresh Windows. Without Bun, run `cargo build --release` in `packages/desktop/runner`. Put it at
+`%LOCALAPPDATA%\Programs\mica-runner\mica-runner.exe`. The app, when it is installed later, then uses
+that one and its pairings.
 
 | Command | |
 | --- | --- |
-| `mica-runner pair <pair link, or code> [--server <url>] [--name <device name>]` | Pair this machine. A bare code needs `--server`. |
-| `mica-runner allow always` or `allow ask` | Whether each session or project is approved without asking. `ask` is the default and opens the same dialog as the app. |
+| `mica-runner pair <pair link, or code> [--server <url>] [--name <device name>]` | Pair this machine. A bare code needs `--server`. Pairing with a second server keeps the first. |
+| `mica-runner unpair [--server <url>]` | Forget one server, or all. |
+| `mica-runner allow always` or `allow ask`, with `[--server <url>]` | Whether each session or project is approved without asking, for one server or all that are paired now. `ask` is the default and opens a dialog. |
 | `mica-runner run` | Connect and stay connected. |
-| `mica-runner status` | Exits with 0 only while the server accepts this machine and answers. |
+| `mica-runner status` | Exits with 0 only while every server that may use this machine accepts it and answers. |
+| `mica-runner version` | |
 
 - **`run` has to run in the desktop session of the signed-in user**, for example from a scheduled
   task at sign-in. It opens no console window there on Windows 11 24H2, Windows Server 2025 and
@@ -210,18 +308,20 @@ fresh Windows. Without Bun, run `cargo build --release` in `packages/desktop/run
   the server with it. The program limits its own device each time it connects, also one that was
   paired before this existed, and only pairing again undoes it. Devices in mica then says "Own
   machine only". It needs a server and a runner that both know this, so update the server first and
-  then the runner. The desktop app keeps full access, because it is a mica client as well.
+  then the runner. The desktop app has a device of its own with full access, because it is a mica client.
 - **`allow always` lets everyone who can use the paired server run anything here as this user**,
   with administrator rights if `run` has them. Only the command on this machine changes it. That is
   no barrier against an agent that already works here, because it can run the command too. Going
   back to `ask` ends the access that was given and what runs under it.
-- **Its files are in `%LOCALAPPDATA%\mica-runner`.** The credential is encrypted for the Windows
-  user. `runner.log` moves to `runner.old.log` at 1 MB. It holds no commands or output.
-- A change made with `pair` or `allow` reaches a running `run` within seconds, or after the attempt
+- **Replace its file while it runs** by renaming the old one first. It changes to the new file once nothing
+  runs any more. A version from before this has to be stopped and started.
+- **Its files are in `%LOCALAPPDATA%\mica-runner`.** `servers.bin` holds the credentials, encrypted for
+  the Windows user. `runner.log` moves to `runner.old.log` at 1 MB. It holds no commands or output.
+- A change made with `pair`, `unpair` or `allow` reaches a running `run` within seconds, or after the attempt
   to connect that is under way.
 - When the device is removed in mica, `run` stops trying and waits until it is paired again.
 
-The core is shared with the app: `packages/desktop/pc`. To test it all on Linux, install Rust and
+What runs the commands is in `packages/desktop/pc`. To test it all on Linux, install Rust and
 run `bun test src/pc/runner.test.ts` in `packages/server`, which starts the program against a real
 server with fake commands. `cargo test --workspace` in `packages/desktop/runner` runs the unit tests.
 
@@ -229,17 +329,17 @@ server with fake commands. `cargo test --workspace` in `packages/desktop/runner`
 
 A project's threads can copy a file between the project's PCs and the server, for example a build
 from the PC it was made on to the VM that tests it. Everything goes through the server, over the
-connection the app or `mica-runner` already has. A program from before this keeps working for
+connection `mica-runner` already has. A program from before this keeps working for
 everything else, and the agent is told to have it updated. Update the server first, then
-[`mica-runner.exe`](#mica-runner-a-pc-without-the-app) or the app on each PC; the other order works too, and
+the app, or [`mica-runner.exe`](#mica-runner-a-pc-without-the-app), on each PC; the other order works too, and
 copying starts once both ends are new.
 
 ## The screen of a VM
 
 On a machine that `Setup-MicaVm.ps1` set up, sessions and project threads get the tool `screen`: list
 windows, read the elements of a window, take pictures, start apps, and run a list of steps with the
-real mouse and keyboard. A project's coordinator and subagents do not get it, and the desktop app never
-offers it, so agents cannot use it on your own PC.
+real mouse and keyboard. A project's coordinator and subagents do not get it. The app never installs the
+program this needs, so agents cannot use the screen of your own PC.
 
 - **It needs a runner that offers it.** `mica-runner` does so when
   [agent-desktop](https://github.com/vercel-labs/agent-desktop) 1.4.1, with exactly the expected
@@ -251,10 +351,14 @@ offers it, so agents cannot use it on your own PC.
   turn ends, it is stopped, it loses access, or it has not used the screen for two minutes. Another one
   waits 8 seconds and is then told who has it. Reading, pictures, setting text, switches and clicks
   marked `background` work meanwhile.
+- **Open menus and lists of choices show up with the window they belong to.** The answer says "a menu is
+  open" or "a list is open", and their items are clicked by name. An app that shows a list in a window
+  of its own that the driver leaves out, as rustyfiles does, costs about a second more per read while
+  that list is open. Tooltips are only in a picture.
 - **Apps start with the rights of a normal user**, unlike commands, because files cannot be dragged from
   File Explorer into an app that runs as administrator.
 
 ## What is not in it
 
-No bundled server, no automatic updates, and no tray icon. The desktop app cannot run agents on
-its own. It needs a server to pair with.
+No tray icon, and on macOS and Linux no updates. The desktop app cannot run agents on its own. It needs a server to
+pair with, which on Windows can be one it sets up on the same PC. Agents cannot work on a PC with macOS or Linux.

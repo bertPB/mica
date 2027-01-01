@@ -53,6 +53,7 @@ export type Element = {
 	ref?: string;
 	/** The part that can be seen, on the screen. Undefined when none of it can. */
 	visible?: Rect;
+	/** In an open menu or an open list of choices. */
 	inMenu: boolean;
 };
 
@@ -146,6 +147,42 @@ export class ElementIds {
 	}
 }
 
+const LISTS = new Set(["listbox", "list"]);
+const isInside = (inner: Rect | undefined, outer: Rect | undefined) =>
+	inner !== undefined && JSON.stringify(intersect(inner, outer)) === JSON.stringify(inner);
+
+/** A combobox with its choices out. An old Windows one does not say so, and has them only then. */
+const isOpenList = ({ role, states, children = [] }: DriverNode) =>
+	role === "combobox" &&
+	!states?.includes("collapsed") &&
+	children.some((child) => child.role === "option" || LISTS.has(child.role));
+
+export const hasOpenList = (node: DriverNode): boolean =>
+	isOpenList(node) || (node.children ?? []).some(hasOpenList);
+
+/** Behind the list of an old Windows combobox the driver goes on with the whole desktop. */
+const isDesktop = ({ role }: DriverNode, { states, children = [] }: DriverNode) =>
+	SILENT_ROLES.has(role) &&
+	!states?.includes("expanded") &&
+	children.some((sibling) => LISTS.has(sibling.role));
+
+export const reachesDesktop = (node: DriverNode): boolean =>
+	(node.children ?? []).some(
+		(child) => (isOpenList(node) && isDesktop(child, node)) || reachesDesktop(child),
+	);
+
+/** What is in an open combobox: its choices, which hang out of it, and the rest. */
+function partsOf(combobox: DriverNode): { node: DriverNode; isChoice: boolean }[] {
+	return (combobox.children ?? [])
+		.filter((child) => !isDesktop(child, combobox))
+		.map((child) => {
+			if (!LISTS.has(child.role)) return { node: child, isChoice: child.role === "option" };
+			// A browser gives the list the place of the closed box.
+			const { bounds: place, ...unplaced } = child;
+			return { node: isInside(place, combobox.bounds) ? unplaced : child, isChoice: true };
+		});
+}
+
 /** The elements worth naming, in the order of the tree. Those of an open menu come first. */
 export function elementsOf(
 	windowId: string,
@@ -200,9 +237,13 @@ export function elementsOf(
 		// Its arrows and thumb say nothing that the position of the bar does not.
 		if (node.role === "scrollbar") return;
 		// Without the title of the window, which changes with what it shows.
-		for (const child of node.children ?? [])
-			if (!columns.includes(child))
-				walk(child, isRoot ? path : name ? own : path, inside, inMenu, depth + 1, name);
+		const next = isRoot ? path : name ? own : path;
+		if (isOpenList(node))
+			for (const { node: child, isChoice } of partsOf(node))
+				walk(child, next, isChoice ? undefined : inside, inMenu || isChoice, depth + 1, name);
+		else
+			for (const child of node.children ?? [])
+				if (!columns.includes(child)) walk(child, next, inside, inMenu, depth + 1, name);
 	};
 	if (menu) walk(menu, "menu", undefined, true, 0);
 	walk(window, "", undefined, false, 0);
@@ -261,7 +302,10 @@ export function changesBetween(before: readonly Element[], after: readonly Eleme
 		gone: before.filter(({ id }) => !present.has(id)),
 		changed: after.filter((element) => {
 			const previous = old.get(element.id);
-			return previous !== undefined && appearance(previous) !== appearance(element);
+			return (
+				previous !== undefined &&
+				(appearance(previous) !== appearance(element) || (element.inMenu && !previous.inMenu))
+			);
 		}),
 		moved: after.some((element) => {
 			const previous = old.get(element.id);
@@ -300,7 +344,7 @@ export function findElement(elements: readonly Element[], wanted: string): Looku
 	// "&Save" is how Windows notes the letter that Alt works with.
 	const plain = (text: string) => text.replaceAll("&", "");
 	const exact = matches((own) => plain(own) === plain(name));
-	// An open menu covers what is under it, and what cannot be seen is rarely meant.
+	// An open menu or list covers what is under it, and what cannot be seen is rarely meant.
 	const preferred =
 		[
 			exact.filter(({ inMenu, visible }) => inMenu && visible),

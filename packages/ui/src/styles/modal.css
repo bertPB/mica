@@ -108,6 +108,17 @@
     min-width: 0;
   }
 
+  /* Its box stands under the text above, and the hover ground reaches past it. */
+  .dialog__body > .checkbox {
+    width: calc(100% + 10px);
+    align-items: flex-start;
+    margin-left: -10px;
+  }
+
+  .dialog__body > .checkbox .checkbox__box {
+    margin-top: 2px;
+  }
+
   .dialog__label {
     color: var(--ink);
     font-weight: 500;

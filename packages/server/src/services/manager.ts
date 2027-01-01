@@ -11,6 +11,7 @@ import {
 	type ServiceInfo,
 } from "@mica/protocol";
 import { appended, appendInOrder } from "../append-queue.ts";
+import type { JobSilence } from "../github/watches.ts";
 import type { PcRunOutcome } from "../pc/access.ts";
 import { format } from "../pc/tools.ts";
 import { writeFileAtomically } from "../settings/store.ts";
@@ -29,11 +30,18 @@ import { portOpen, readiness, readServiceLogs } from "./tools.ts";
 export const MAX_SERVICE_OUTPUT_BYTES = 32 * 1024;
 export const MAX_SERVICES_PER_SESSION = 8;
 export const MAX_SERVICES_TOTAL = 32;
-/** The desktop app runs 8 commands at once, and the ones an agent waits for need room beside jobs. */
+/** `mica-runner` runs 8 commands at once, and the ones an agent waits for need room beside jobs. */
 export const MAX_JOBS_PER_PC = 4;
 export const SERVICE_OUTPUT_FLUSH_MS = 50;
 export const SERVICE_PORT_SWEEP_MS = 250;
 export const SERVICE_STOP_GRACE_MS = 3_000;
+/**
+ * How long a running job prints nothing before its session is woken to look: once, and a last
+ * time if it is ever quiet for an hour. Every wake costs a turn.
+ */
+export const JOB_SILENCES_MS: readonly number[] = [10 * 60_000, 60 * 60_000];
+/** How much of its output a job wakes its session with. */
+const WAKE_OUTPUT_LINES = 40;
 
 type RunningRecord = Pick<
 	ServiceInfo,
@@ -67,6 +75,7 @@ type ServiceRecord = {
 	terminalId?: string;
 	pid?: number;
 	pendingControl: string;
+	lastOutputAt?: number;
 	stopping: boolean;
 	/** The process is over. Its final status follows in `settled`, once its log can be read. */
 	finished: boolean;
@@ -454,7 +463,9 @@ export class ServiceManager {
 		return record ? this.#snapshot(record) : undefined;
 	}
 
-	async pollJob(id: string): Promise<{ status: GitHubWatchStatus; detail?: string }> {
+	async pollJob(
+		id: string,
+	): Promise<{ status: GitHubWatchStatus; detail?: string; silence?: JobSilence }> {
 		const record = this.#services.get(id);
 		const pc = record?.info.pc;
 		if (!record || (record.info.status === "interrupted" && !record.info.error))
@@ -465,12 +476,12 @@ export class ServiceManager {
 					: "The job was cut off by a mica restart; it was not rerun.",
 			};
 		const { info } = record;
-		if (info.finishedAt === undefined) return { status: "pending" };
+		if (info.finishedAt === undefined) return { status: "pending", silence: this.#silence(record) };
 		// The session that stopped its own job already knows, so it gets nothing to wake up for.
 		if (info.stoppedBy && isOwner(info.stoppedBy, info)) return { status: "stopped" };
-		const output = await readServiceLogs(info, { tail: 40 }).then(
+		const output = await readServiceLogs(info, { tail: WAKE_OUTPUT_LINES }).then(
 			(log) => log.output,
-			() => info.output.replace(/\n$/, "").split("\n").slice(-40).join("\n"),
+			() => lastLines(info.output),
 		);
 		const status = record.timeoutReason
 			? "timed_out"
@@ -491,6 +502,13 @@ export class ServiceManager {
 				output,
 			}),
 		};
+	}
+
+	#silence({ info, lastOutputAt, stopping, finished }: ServiceRecord): JobSilence | undefined {
+		if (stopping || finished) return undefined;
+		const since = lastOutputAt ?? info.startedAt;
+		const level = JOB_SILENCES_MS.filter((limit) => this.now() - since >= limit).length;
+		return level ? { level, since, output: lastLines(info.output) } : undefined;
 	}
 
 	async listDefinitions(sessionId: string): Promise<ServiceDefinition[]> {
@@ -802,6 +820,7 @@ export class ServiceManager {
 	/** False when the log is falling behind and the source should pause. */
 	#appendOutput(record: ServiceRecord, chunk: string): boolean {
 		if (chunk.length === 0) return true;
+		record.lastOutputAt = this.now();
 		const clean = cleanServiceOutput(record, chunk);
 		if (clean.length === 0 || record.finished) return true;
 		const keepsUp = !record.info.logPath || appendToLog(record.info.logPath, clean);
@@ -1094,6 +1113,10 @@ function spawnServiceProcess(command: string, options: { cwd: string }): ChildPr
 
 function sameNumbers(left: readonly number[], right: readonly number[]): boolean {
 	return left.length === right.length && left.every((value, index) => value === right[index]);
+}
+
+function lastLines(output: string): string {
+	return output.replace(/\n$/, "").split("\n").slice(-WAKE_OUTPUT_LINES).join("\n");
 }
 
 function cleanServiceOutput(record: ServiceRecord, chunk: string): string {

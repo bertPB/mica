@@ -2,6 +2,7 @@ import { folderKey, folderName, type ProjectFolder } from "@mica/protocol";
 import { useRef, useState } from "react";
 import { type FolderPlace, folderPath, folderPlaces } from "../lib/projects.ts";
 import { projectLabel } from "../lib/sessions.ts";
+import { pickPcFolder } from "../lib/this-pc.ts";
 import { useStore } from "../store.ts";
 import { DismissGlyph, FolderGlyph, NewGlyph, PcGlyph } from "./icons.tsx";
 import { Popover, PopoverSection } from "./ui/Popover.tsx";
@@ -83,20 +84,18 @@ function FolderChoices({
 }) {
 	const sessions = useStore((state) => state.sessions);
 	const hosts = useStore((state) => state.pcHosts);
-	const client = useStore((state) => state.client);
-	const deviceId = useStore((state) => state.activeConnection?.device.id);
+	const thisPcId = useStore((state) => state.thisPc?.deviceId);
 	const [path, setPath] = useState("");
 	const typed = path.trim();
 	const places = folderPlaces(sessions, hosts, added, typed);
-	const canBrowse = ({ host }: FolderPlace): boolean =>
-		!!client?.pcBridge && host?.deviceId === deviceId;
+	const canBrowse = ({ host }: FolderPlace): boolean => !!host && host.deviceId === thisPcId;
 	const add = (folder: ProjectFolder): void => {
 		onClose();
 		onAdd(folder);
 	};
 	const browse = async ({ host }: FolderPlace): Promise<void> => {
 		onClose();
-		const cwd = await client?.pickPcFolder();
+		const cwd = await pickPcFolder();
 		if (cwd && host) onAdd({ kind: "pc", deviceId: host.deviceId, deviceName: host.name, cwd });
 	};
 	return (

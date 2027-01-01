@@ -1,0 +1,11 @@
+#!/bin/sh
+# The login shell of the account agents use. An agent can write to ~/.bashrc, so a shell that a
+# person opens has to have the same limits as the server.
+# WSL does not wait for the command in wsl.conf that hides /mnt/wsl.
+tries=0
+while [ -e /opt/mica/current ] && [ ! -L /mnt/wsl/resolv.conf ]; do
+	tries=$((tries + 1))
+	[ "$tries" -le 100 ] || { echo "mica could not close this distribution off from the others." >&2; exit 1; }
+	sleep 0.1
+done
+exec /usr/bin/setpriv --no-new-privs --seccomp-filter /etc/mica/no-windows.bpf /bin/bash "$@"

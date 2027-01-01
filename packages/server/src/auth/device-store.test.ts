@@ -319,6 +319,41 @@ describe("DeviceAuthStore", () => {
 		store.close();
 	});
 
+	test("the runner of an app is limited at once, offers the app's PC and goes with the app", () => {
+		const path = authPath();
+		const store = new DeviceAuthStore(path);
+		const pair = (code: string, deviceName = "Desktop") => {
+			const paired = store.pair({ code, deviceName });
+			if (!paired.ok) throw new Error(paired.code);
+			return paired;
+		};
+		const app = pair(store.createPairingCode().code);
+		const runner = pair(store.createRunnerPairingCode(app.device.id).code);
+		expect(runner.device.id).not.toBe(app.device.id);
+		expect(store.authenticate(runner.credential)).toBeNull();
+		expect(store.authenticate(app.credential)?.pcOnly).toBeUndefined();
+		expect(store.pcOf(runner.device)).toEqual({ id: app.device.id, name: "Desktop" });
+		expect(store.pcOf(app.device).id).toBe(app.device.id);
+		expect(store.listDevices()).toEqual([app.device]);
+
+		const again = pair(store.createRunnerPairingCode(app.device.id).code);
+		expect(again.device.id).toBe(runner.device.id);
+		expect(store.authenticateSocket(runner.credential)).toBeNull();
+		expect(store.authenticate(again.credential)).toBeNull();
+		expect(store.authenticateSocket(again.credential)?.pcOnly).toBe(true);
+
+		// A code that another one replaced takes its link along.
+		store.createRunnerPairingCode(app.device.id);
+		const other = pair(store.createPairingCode().code, "Laptop");
+		expect(store.pcOf(other.device).id).toBe(other.device.id);
+		expect(store.authenticate(other.credential)).toEqual(other.device);
+
+		store.revokeDevice(app.device.id);
+		expect(store.authenticateSocket(again.credential)).toBeNull();
+		expect(store.listDevices()).toEqual([other.device]);
+		store.close();
+	});
+
 	test("keeps a last-seen time recorded in the database by an older version", () => {
 		const path = authPath();
 		const store = new DeviceAuthStore(path);

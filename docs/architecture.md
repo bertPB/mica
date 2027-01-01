@@ -41,9 +41,9 @@ attachments through it, but nothing launches it.
 ## Work on a PC
 
 The agent stays on the server. For a session or thread on a paired Windows PC, each shell or file
-operation is sent to that PC over the connection the desktop app or `mica-runner` opened, and runs
-there only while the user's approval for that session or project is active. See
-[desktop.md](desktop.md).
+operation is sent to that PC over the connection `mica-runner` opened, and runs there only while the
+user's approval for that session or project is active. The desktop app installs and pairs
+`mica-runner`, but takes no part in the work. See [desktop.md](desktop.md#let-agents-work-on-this-pc).
 
 ## Who may connect
 

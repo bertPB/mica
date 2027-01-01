@@ -1,10 +1,14 @@
 //! The mica desktop app.
 //!
 //! The window loads the same UI a browser gets, and pairs with a mica server over
-//! the network. No server runs inside this app.
+//! the network. No server runs inside this app; on Windows it can set one up in WSL.
 
+mod git;
+mod local;
 mod pc;
 mod preview;
+mod release;
+mod update;
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -15,6 +19,7 @@ use tauri_plugin_deep_link::DeepLinkExt;
 #[cfg(windows)]
 use tauri_plugin_decorum::WebviewWindowExt;
 use tauri_plugin_opener::OpenerExt;
+use tauri_plugin_window_state::StateFlags;
 use url::Url;
 
 /// Runs in every page before the UI does. See `shell.js`.
@@ -146,6 +151,13 @@ fn require_bundled(window: &tauri::WebviewWindow) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+	let context = tauri::generate_context!();
+	match std::env::args().nth(1).as_deref() {
+		Some(update::INSTALL_UPDATE) => return update::install_without_window(context.config()),
+		_ if update::goes_on_elsewhere(context.config()) => return,
+		Some(local::START_SERVER) => return local::start_without_window(),
+		_ => {}
+	}
 	let mut builder = tauri::Builder::default();
 
 	// A second launch, which is how a link arrives on Linux and Windows, must reach the
@@ -154,6 +166,9 @@ pub fn run() {
 	{
 		builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
 			if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+				// A setup can have gone on without it.
+				let _ = window.show();
+				let _ = window.unminimize();
 				let _ = window.set_focus();
 			}
 		}));
@@ -168,7 +183,12 @@ pub fn run() {
 		.plugin(tauri_plugin_deep_link::init())
 		.plugin(tauri_plugin_opener::init())
 		.plugin(tauri_plugin_notification::init())
-		.plugin(tauri_plugin_window_state::Builder::default().build())
+		.plugin(
+			tauri_plugin_window_state::Builder::default()
+				// Or the app would open without a window after a setup that ended without one.
+				.with_state_flags(StateFlags::all() & !StateFlags::VISIBLE)
+				.build(),
+		)
 		.plugin(
 			tauri::plugin::Builder::<tauri::Wry>::new("mica-shell")
 				.js_init_script(
@@ -177,11 +197,9 @@ pub fn run() {
 				.build(),
 		)
 		.manage(preview::Preview::default())
+		.manage(local::Local::default())
+		.manage(update::Update::default())
 		.on_page_load(|webview, payload| {
-			if webview.label() == MAIN_WINDOW && matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
-				// A new page cannot answer for the old page's runs or dialog.
-				mica_pc::connection_lost();
-			}
 			if !matches!(payload.event(), tauri::webview::PageLoadEvent::Started) { return; }
 			// Reload/navigation must not leave the old page's listener alive.
 			let app = webview.app_handle().clone();
@@ -190,8 +208,12 @@ pub fn run() {
 			});
 		})
 		.on_window_event(|window, event| {
-			if !matches!(event, tauri::WindowEvent::CloseRequested { .. }) { return; }
-			if window.label() == MAIN_WINDOW { mica_pc::connection_lost(); }
+			let tauri::WindowEvent::CloseRequested { api, .. } = event else { return };
+			if window.state::<local::Local>().needs_the_program() || window.state::<update::Update>().is_busy() {
+				api.prevent_close();
+				let _ = window.hide();
+				return;
+			}
 			// The pagehide hook normally gets here first; native cleanup also covers a
 			// window closed before the webview can deliver that event.
 			let app = window.app_handle().clone();
@@ -206,13 +228,11 @@ pub fn run() {
 				diagnose_server,
 				preview::start_preview,
 				preview::stop_preview,
-				pc::pc_state,
-				pc::pc_set_settings,
-				pc::pc_request_grant,
-				pc::pc_end_grant,
-				pc::pc_run,
-				pc::pc_cancel,
+				pc::pc_runner,
+				pc::pc_old_settings,
 				pc::pc_pick_folder,
+				local::local_server,
+				update::update,
 			]
 		})
 		.setup(|app| {
@@ -220,7 +240,6 @@ pub fn run() {
 			app.get_webview_window(MAIN_WINDOW)
 				.ok_or("main window missing")?
 				.create_overlay_titlebar()?;
-			mica_pc::init(app.path().app_config_dir()?.join("pc.json"));
 
 			// On Linux the scheme is recorded when the app is installed, and a Windows
 			// debug build never runs its installer. Both need to claim it themselves.
@@ -253,9 +272,10 @@ pub fn run() {
 					}
 				}
 			});
+			update::begin(app.handle());
 			Ok(())
 		})
-		.run(tauri::generate_context!())
+		.run(context)
 		.expect("the mica window could not start");
 }
 

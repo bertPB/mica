@@ -30,6 +30,7 @@ dist/
 /packages/desktop/runner/target/
 /packages/desktop/src-tauri/target/
 /packages/desktop/src-tauri/gen/
+/packages/desktop/src-tauri/bin/
 
 # Crash dumps
 core.*

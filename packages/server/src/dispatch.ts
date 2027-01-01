@@ -81,6 +81,7 @@ import { listDirectory } from "./files/listing.ts";
 import { readFileContent, statFileAt } from "./files/read.ts";
 import { rootsFor } from "./files/roots.ts";
 import { searchFiles } from "./files/search.ts";
+import type { GitHubLogins } from "./github/login.ts";
 import { type GitHubIntegration, requireGitHubRef } from "./github/tools.ts";
 import type { ClientHub, ClientSocket } from "./hub.ts";
 import type { DiagnosticLogger } from "./logging.ts";
@@ -105,6 +106,7 @@ import {
 	gitUnstage,
 } from "./sessions/git-changes.ts";
 import { repositoryRoot, requireDirectory } from "./sessions/git-exec.ts";
+import { getGitIdentity, setGitIdentity } from "./sessions/git-identity.ts";
 import { stillVerified, type VerifiedPage, verifiedFrom } from "./sessions/live-verification.ts";
 import {
 	DEFAULT_PAGE_LIMIT,
@@ -153,6 +155,7 @@ export type DispatchContext = {
 	services?: ServiceManager;
 	projects?: Projects;
 	github?: GitHubIntegration;
+	githubLogins?: GitHubLogins;
 	terminals?: TerminalManager;
 	browser?: BrowserTabRegistry;
 	artifacts?: ArtifactStore;
@@ -1268,7 +1271,7 @@ export async function dispatch(command: ClientCommand, ctx: DispatchContext): Pr
 		}
 
 		case "abort":
-			if (ctx.supervisor.cancelWorkspaceContinuation(command.sessionId)) return { aborted: true };
+			if (ctx.supervisor.cancelContinuation(command.sessionId)) return { aborted: true };
 			/*
 			 * Recorded at info, not debug. Stopping a turn is rare, deliberate and
 			 * expensive to get wrong, and when somebody says the button did nothing the
@@ -1287,9 +1290,14 @@ export async function dispatch(command: ClientCommand, ctx: DispatchContext): Pr
 				{ retry: true },
 			);
 
-		// The queue lives in the agent, so a session without one has nothing left to take back.
+		// Without an agent, as after a restart, the queue is on disk and comes back with a new one.
 		case "removeQueued":
-			return (await ctx.supervisor.get(command.sessionId)?.removeQueued(command.messageId)) ?? {};
+			return withRunner(
+				command.sessionId,
+				ctx,
+				(runner) => runner.removeQueued(command.messageId),
+				{ retry: true },
+			);
 
 		case "branch":
 			return withRunner(command.sessionId, ctx, async (runner) => {
@@ -1428,6 +1436,24 @@ export async function dispatch(command: ClientCommand, ctx: DispatchContext): Pr
 		case "gitCommit":
 			await validateGitSession(command, ctx);
 			return gitCommit(command.cwd, command.message);
+
+		case "getGitIdentity":
+			return getGitIdentity();
+
+		case "setGitIdentity":
+			return setGitIdentity(command);
+
+		case "getGitHubLogin":
+			return requireGitHubLogins(ctx).status();
+
+		case "startGitHubSignIn":
+			return requireGitHubLogins(ctx).start();
+
+		case "cancelGitHubSignIn":
+			return requireGitHubLogins(ctx).cancel();
+
+		case "signOutOfGitHub":
+			return requireGitHubLogins(ctx).signOut();
 
 		case "gitFetch":
 			await validateGitSession(command, ctx);
@@ -1640,6 +1666,10 @@ export async function dispatch(command: ClientCommand, ctx: DispatchContext): Pr
 		case "createPairingCode":
 			return ctx.auth.createPairingCode(command.deviceId);
 
+		case "createRunnerPairingCode":
+			if (!ctx.device) throw new MicaError("unauthorized", "Only a paired device can set up a PC");
+			return ctx.auth.createRunnerPairingCode(ctx.device.id);
+
 		case "listPcHosts":
 			return pcAccess(ctx).list();
 
@@ -1665,13 +1695,15 @@ export async function dispatch(command: ClientCommand, ctx: DispatchContext): Pr
 					if (target && !archived.has(id) && !ctx.projects?.pcSubject(id, target))
 						targets.set(id, target);
 			}
+			const pc = ctx.auth.pcOf(device);
 			pcAccess(ctx).register(
 				socket,
-				{ deviceId: device.id, name: device.name, account: command.account, ...command.settings },
+				{ deviceId: pc.id, name: pc.name, account: command.account, ...command.settings },
 				command.grants,
 				(id) => targets.get(id) ?? ctx.projects?.pcOfSubject(id),
+				device.pcOnly === true,
 			);
-			return { registered: true };
+			return { registered: true, deviceId: pc.id };
 		}
 
 		case "registerPcCopy":
@@ -2802,6 +2834,11 @@ async function renameSession(
 	if (summary) ctx.hub.broadcastGlobalEvent({ type: "session.upsert", session: summary });
 
 	return { title: applied };
+}
+
+function requireGitHubLogins(ctx: DispatchContext): GitHubLogins {
+	if (!ctx.githubLogins) throw new MicaError("invalid_state", "GitHub integration is unavailable.");
+	return ctx.githubLogins;
 }
 
 function requireProjects(ctx: DispatchContext): Projects {

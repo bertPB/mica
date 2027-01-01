@@ -29,6 +29,7 @@ import {
 	memoryEnabled as memoryOn,
 	personalMemoryStartupExtension,
 } from "./memory.ts";
+import { providePageReader } from "./page-reader.ts";
 import { type ProjectContext, projectPaths, projectPromptExtension } from "./project.ts";
 import { projectTrusted, setProjectTrusted, trustCommandExtension } from "./project-trust.ts";
 import { createReloadExtension } from "./reload.ts";
@@ -464,7 +465,10 @@ export async function createHostRuntime(options: HostRuntimeOptions): Promise<Ho
 	const memoryEnabled = memoryOn() && options.extensions?.memory !== false;
 	if (options.extensions?.web !== false || memoryEnabled)
 		process.env.PI_CODING_AGENT_DIR = agentDir;
-	if (options.extensions?.web !== false) await writeWebAccessConfig(agentDir);
+	if (options.extensions?.web !== false) {
+		await writeWebAccessConfig(agentDir);
+		providePageReader();
+	}
 	const bundledOptions: BundledExtensionOptions = {
 		...(options.extensions ?? {}),
 		memory: memoryEnabled,

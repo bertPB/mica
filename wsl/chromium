@@ -1,0 +1,20 @@
+#!/bin/sh
+# The browser of the browser tool. It is 200 MB, so it is installed the first time it is used.
+# `ctl run` does that, as root. Playwright waits 180 seconds for a browser to answer.
+if [ ! -e /var/lib/mica/chromium ]; then
+	seconds=170
+	echo chromium >/run/mica/requests
+	while [ ! -e /var/lib/mica/chromium ]; do
+		if [ -e /run/mica/chromium-failed ]; then
+			echo "mica could not download its browser. Check the internet connection and try again." >&2
+			exit 1
+		fi
+		seconds=$((seconds - 1))
+		if [ "$seconds" -le 0 ]; then
+			echo "mica is still downloading its browser. Try again in a minute." >&2
+			exit 1
+		fi
+		sleep 1
+	done
+fi
+exec /usr/bin/chromium "$@"

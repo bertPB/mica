@@ -10,6 +10,9 @@ import {
 	THREAD_REPORT_MESSAGE_TYPE,
 	type ThreadReport,
 	ThreadReportSchema,
+	WATCH_MESSAGE_TYPE,
+	type WatchNotice,
+	WatchNoticeSchema,
 } from "@mica/protocol";
 
 /** What an extension's entry says on the page. */
@@ -19,6 +22,7 @@ export type Notice =
 	/** One notice can settle a whole group of helpers. */
 	| { kind: "helpers"; helpers: SubagentNotice[] }
 	| { kind: "checkin"; name?: string; agentId?: string; verdict: string }
+	| { kind: "watch"; watch: WatchNotice; silentMinutes?: number }
 	| { kind: "event"; text: string };
 
 function plainText(message: CustomMessage): string {
@@ -49,8 +53,20 @@ export function readNotice(message: CustomMessage): Notice | null {
 			const text = plainText(message);
 			return text ? { kind: "event", text } : null;
 		}
+		case WATCH_MESSAGE_TYPE: {
+			const { data } = WatchNoticeSchema.safeParse(message.details);
+			if (!data) return null;
+			if (!data.silent) return { kind: "watch", watch: data };
+			const silentMinutes = Math.floor((message.timestamp - data.silent.since) / 60_000);
+			return { kind: "watch", watch: data, silentMinutes };
+		}
 		case "mica:restart-resume":
-			return { kind: "event", text: "Resumed after mica restarted" };
+			return {
+				kind: "event",
+				text: (message.details as { crashed?: boolean } | undefined)?.crashed
+					? "Resumed after the agent stopped unexpectedly"
+					: "Resumed after mica restarted",
+			};
 		case SUBAGENT_NOTICE_TYPE: {
 			const { data } = SubagentNoticeSchema.safeParse(message.details);
 			return data ? { kind: "helpers", helpers: [data, ...(data.others ?? [])] } : null;

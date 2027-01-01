@@ -1,4 +1,5 @@
 import {
+	GITHUB_SIGN_IN_NEEDED,
 	type GitHubDetails,
 	GitHubDetailsSchema,
 	type GitHubRef,
@@ -7,6 +8,7 @@ import {
 	GitHubSummarySchema,
 	type GitHubWatchStatus,
 	gitHubRefUrl,
+	MicaError,
 	parseGitHubRef,
 } from "@mica/protocol";
 
@@ -116,20 +118,26 @@ const MAX_OUTPUT = 1024 * 1024;
 const TTL = 30_000;
 const CACHE_SIZE = 128;
 
+export const ghEnvironment = () => ({
+	...process.env,
+	GH_PROMPT_DISABLED: "1",
+	GH_NO_UPDATE_NOTIFIER: "1",
+	GH_PAGER: "cat",
+	GH_FORCE_TTY: undefined,
+	CLICOLOR_FORCE: undefined,
+	GIT_TERMINAL_PROMPT: "0",
+});
+
+/** What `gh` ends with when nobody is signed in. */
+const GH_NOT_SIGNED_IN = 4;
+
 async function runCommand(argv: string[], { cwd, allowFailure }: RunOptions): Promise<string> {
 	const child = Bun.spawn(argv, {
 		cwd,
 		stdin: "ignore",
 		stdout: "pipe",
 		stderr: "ignore",
-		env: {
-			...process.env,
-			GH_PROMPT_DISABLED: "1",
-			GH_NO_UPDATE_NOTIFIER: "1",
-			GH_PAGER: "cat",
-			GH_FORCE_TTY: undefined,
-			GIT_TERMINAL_PROMPT: "0",
-		},
+		env: ghEnvironment(),
 	});
 	let timedOut = false;
 	const timer = setTimeout(() => {
@@ -148,8 +156,10 @@ async function runCommand(argv: string[], { cwd, allowFailure }: RunOptions): Pr
 			if (size > MAX_OUTPUT) throw new Error("GitHub command output exceeded its limit");
 			result += decoder.decode(chunk, { stream: true });
 		}
-		if (((await child.exited) && !allowFailure) || timedOut)
-			throw new Error("GitHub command failed");
+		const exitCode = await child.exited;
+		if (argv[0] === "gh" && exitCode === GH_NOT_SIGNED_IN)
+			throw new MicaError("invalid_state", GITHUB_SIGN_IN_NEEDED);
+		if ((exitCode && !allowFailure) || timedOut) throw new Error("GitHub command failed");
 		return result + decoder.decode();
 	} finally {
 		clearTimeout(timer);
@@ -313,7 +323,8 @@ export class GitHubClient {
 		try {
 			const output = await this.runner(argv, options);
 			if (Buffer.byteLength(output) <= MAX_OUTPUT) return output;
-		} catch {
+		} catch (error) {
+			if (error instanceof MicaError) throw error;
 			// CLI errors can contain credential-bearing URLs or local configuration.
 		}
 		throw new Error("GitHub data request failed");

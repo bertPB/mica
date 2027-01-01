@@ -41,6 +41,12 @@ off in Chat until you [enable them](settings.md#mcp-servers-in-chat).
 
 - **You can write while the agent works.** **Interject** (Enter) gives it your message at its next
   step. **Queue** (Ctrl or Cmd with Enter) holds the message until the turn ends.
+  What waits is kept through a restart of the server.
+- **Work that is cut off goes on by itself.** After a restart of the server, or when the agent's
+  process ends unexpectedly, the turn is resumed and the waiting messages follow. If the process ends
+  again, the second attempt comes a minute later. After that mica leaves the session to you and says
+  why. A session you stopped does not start again: its waiting messages are there, and go along with
+  your next one. Chats are not resumed either, but keep their waiting messages.
 - **Compacting** replaces a long history with a written checkpoint, so the conversation can go on.
   Your own messages are kept word for word, and the transcript shows a divider. Use **Compact now** or
   **Compact with instructions** in the session menu.
@@ -160,7 +166,7 @@ conversation. A stop request remains pending until the runtime acknowledges it.
 
 Reconnecting the browser restores live state without restarting work. After a host
 restart, workflow journals offer a recovery preview and explicit **Continue** or **Discard**.
-Nothing resumes automatically. Missing records or transcripts are unavailable, not
+No workflow resumes automatically. Missing records or transcripts are unavailable, not
 evidence of completion. Historical sessions cannot reconstruct workers never recorded.
 
 ## Files, changes and terminals
@@ -172,7 +178,9 @@ evidence of completion. Historical sessions cannot reconstruct workers never rec
 - **The Changes pane** shows the diffs of the checkout. You can stage, unstage, discard, commit,
   fetch, pull and push there. Diffs show line-level changes only.
 - **The Services pane** lists the development servers and jobs the agent started, with their logs, and
-  can stop or restart them. You can save a command there to start it yourself.
+  can stop or restart them. You can save a command there to start it yourself. The agent is woken with
+  the result of a job, and also when a job has printed nothing for 10 minutes, so that it can check
+  whether the job hangs.
 - **A terminal belongs to a session, and one client drives it at a time.** The shell
   starts in the session's own directory and keeps running when you switch tabs or reload
   the page, so its scrollback comes back with it. Attaching from a second device takes the
@@ -241,11 +249,22 @@ even if you close the browser, and automatically starts an agent turn with the r
 when the session is idle. Active Work shows the watch and lets you stop waiting
 without cancelling anything on GitHub. A new push does not retarget a PR watch.
 
-Install and authenticate `gh` on the machine running the mica server. The
-integration uses that login or `GH_TOKEN` and does not write to GitHub. Without
-GitHub access, basic links and explicit session associations still work. See
-[GitHub credentials for Docker](docker.md#let-the-agent-use-github) for setup
-and repository permissions.
+To sign the server in, open Settings > General > GitHub and choose **Sign in to GitHub**.
+Enter the code that appears on the page that **Open github.com** opens, on any device.
+Agents on the server can then read and change everything your account can, in every
+repository: `git` and `gh` use the same login. It does not expire by itself. **Sign out**
+removes it from the server and ends it at GitHub. If commits on the server have no name
+and email address yet, they get those of the account, with GitHub's noreply address when
+your email is private.
+
+The server needs the `gh` command, which the Docker image and the package for a Windows
+PC have. A login you made with `gh auth login` on the server counts as well. When
+`GH_TOKEN` or Docker gives the server its login, Settings shows the account but cannot
+change it. For a token with fewer rights, and for what happens in a container, see
+[GitHub credentials for Docker](docker.md#let-the-agent-use-github).
+
+The integration itself does not write to GitHub. Without GitHub access, basic links and
+explicit session associations still work.
 
 ## Memory
 

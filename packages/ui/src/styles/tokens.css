@@ -185,24 +185,24 @@
     /* The sheet the user's own messages are written on. */
     --slip: color-mix(in oklab, var(--live) 17%, var(--panel));
 
-    /* The mineral hues, and all five as a band that meets at hard edges. */
+    /*
+     * The mineral hues, and all five as a band that meets at hard edges. The band drifts
+     * across a square mark on a tile of 300% by 100%, and the tile only repeats without a
+     * seam when a whole number of rounds fits its width. 42.472% makes that two:
+     * 1.5 * sin(118deg) / (3 * sin(118deg) + |cos(118deg)|).
+     */
     --facet-straw: #ecdba6;
     --facet-copper: #d99a63;
     --facet-rose: #c65f78;
     --facet-indigo: #6b6fc6;
     --facet-teal: #4ea79d;
-    --facet: linear-gradient(
+    --facet: repeating-linear-gradient(
       118deg,
-      var(--facet-straw) 0 9%,
-      var(--facet-copper) 9% 18%,
-      var(--facet-rose) 18% 28%,
-      var(--facet-indigo) 28% 39%,
-      var(--facet-teal) 39% 50%,
-      var(--facet-straw) 50% 59%,
-      var(--facet-copper) 59% 68%,
-      var(--facet-rose) 68% 78%,
-      var(--facet-indigo) 78% 89%,
-      var(--facet-teal) 89% 100%
+      var(--facet-straw) 0 7.645%,
+      var(--facet-copper) 7.645% 15.29%,
+      var(--facet-rose) 15.29% 23.785%,
+      var(--facet-indigo) 23.785% 33.128%,
+      var(--facet-teal) 33.128% 42.472%
     );
 
     /*

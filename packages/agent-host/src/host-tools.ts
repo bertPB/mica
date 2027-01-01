@@ -86,6 +86,12 @@ function schemaFromSpec(spec: HostToolSpec): TSchema {
 	return schema as TSchema;
 }
 
+/** The edit tool of a PC takes oldText and newText themselves, and refuses them folded into `edits`. */
+function takesEdits({ parameters }: HostToolSpec): boolean {
+	const { properties } = parameters as { properties?: object };
+	return properties !== undefined && "edits" in properties;
+}
+
 function abortError(reason: string): Error {
 	const error = new Error(reason);
 	error.name = "AbortError";
@@ -137,7 +143,9 @@ export class HostToolBridge {
 						: { promptGuidelines: spec.promptGuidelines }),
 					...(spec.sequential ? { executionMode: "sequential" as const } : {}),
 					parameters,
-					...(spec.name === "edit" ? { prepareArguments: prepareEditArguments } : {}),
+					...(spec.name === "edit" && takesEdits(spec)
+						? { prepareArguments: prepareEditArguments }
+						: {}),
 					...(spec.name === "powershell" ? { prepareArguments: withDescription } : {}),
 					execute: async (toolCallId, args, signal, onUpdate) =>
 						this.execute(spec.name, toolCallId, args, signal, context, onUpdate),

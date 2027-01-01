@@ -15,6 +15,8 @@ import {
 	type BranchDeletionOutcome,
 	type CheckoutListing,
 	type CheckoutWorktree,
+	GITHUB_SIGN_IN_NEEDED,
+	gitHubAsksForSignIn,
 	type MainCheckoutMoveResult,
 	MicaError,
 	type WorkspaceBranch,
@@ -892,9 +894,10 @@ const ghLookup: PullRequestLookup = async (number, repository) => {
 		);
 		return JSON.parse(stdout);
 	} catch (error) {
+		const reason = errorStringField(error, "stderr")?.trim() || "could not look up pull request";
 		throw new MicaError(
 			"invalid_state",
-			errorStringField(error, "stderr")?.trim() || "could not look up pull request",
+			gitHubAsksForSignIn(reason) ? GITHUB_SIGN_IN_NEEDED : reason,
 			{ cause: error },
 		);
 	}

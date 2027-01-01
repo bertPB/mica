@@ -38,7 +38,7 @@
     "verify:search": "bun run scripts/verify-web-search-details.ts"
   },
   "dependencies": {
-    "@earendil-works/pi-coding-agent": "1.10.0"
+    "@earendil-works/pi-coding-agent": "1.12.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.8",
@@ -46,8 +46,12 @@
     "@types/proper-lockfile": "^4.1.4",
     "typescript": "~5.9.0"
   },
+  "overrides": {
+    "katex": "^0.18.5",
+    "minimatch": "^11.0.31"
+  },
   "patchedDependencies": {
-    "@earendil-works/pi-coding-agent@1.10.0": "patches/@earendil-works%2Fpi-coding-agent@1.10.0.patch",
+    "@earendil-works/pi-coding-agent@1.12.0": "patches/@earendil-works%2Fpi-coding-agent@1.12.0.patch",
     "pi-web-access@0.28.0": "patches/pi-web-access@0.28.0.patch",
     "@tintinweb/pi-subagents@0.19.0": "patches/@tintinweb%2Fpi-subagents@0.19.0.patch",
     "pi-mcp-adapter@7.0.1": "patches/pi-mcp-adapter@7.0.1.patch",

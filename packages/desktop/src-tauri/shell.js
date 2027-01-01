@@ -14,40 +14,13 @@
 	}
 	const invoke = (command, args) => window.__TAURI_INTERNALS__.invoke(command, args);
 	if (bundled && platform === "windows") {
-		// A Tauri channel without @tauri-apps/api: Rust numbers each message, and they can arrive out of order.
-		const channel = (onMessage) => {
-			const waiting = new Map();
-			let next = 0;
-			const id = window.__TAURI_INTERNALS__.transformCallback((raw) => {
-				if (!raw || "end" in raw) return;
-				waiting.set(raw.index, raw.message);
-				while (waiting.has(next)) {
-					const message = waiting.get(next);
-					waiting.delete(next++);
-					onMessage(message);
-				}
-			});
-			return {
-				channel: `__CHANNEL__:${id}`,
-				close: () => window.__TAURI_INTERNALS__.unregisterCallback?.(id),
-			};
-		};
 		window.__micaPc = {
-			state: () => invoke("pc_state"),
-			setSettings: (settings) => invoke("pc_set_settings", { settings }),
-			requestGrant: (request) => invoke("pc_request_grant", { request }),
-			endGrant: ({ sessionId, grantId }) => invoke("pc_end_grant", { sessionId, grantId }),
-			run: async (request, onOutput) => {
-				const output = channel(onOutput);
-				try {
-					return await invoke("pc_run", { request, onOutput: output.channel });
-				} finally {
-					output.close();
-				}
-			},
-			cancel: (requestId) => invoke("pc_cancel", { requestId }),
+			runner: (request) => invoke("pc_runner", { request }),
+			oldSettings: () => invoke("pc_old_settings"),
 			pickFolder: () => invoke("pc_pick_folder"),
 		};
+		window.__micaLocalServer = (request) => invoke("local_server", { request });
+		window.__micaUpdate = (op) => invoke("update", { request: { op } });
 	}
 	if (bundled) {
 		let generation = 0;
@@ -189,14 +162,15 @@
 	);
 
 	// 2. A mica://pair link arrives from the Rust side. The page reads a pairing out
-	//    of the URL fragment once, while it starts, so it has to start again.
+	//    of the URL fragment once, while it starts, so it has to start again. Not through
+	//    `location.hash`: the app answers that by writing its own route over it.
 	window.__micaPair = (pairing) => {
 		if (!pairing || typeof pairing.code !== "string" || pairing.code === "") return;
 		const params = new URLSearchParams();
 		params.set("pair", pairing.code);
 		if (pairing.server) params.set("server", pairing.server);
 		if (pairing.name) params.set("name", pairing.name);
-		window.location.hash = params.toString();
+		window.history.replaceState(null, "", `#${params}`);
 		window.location.reload();
 	};
 

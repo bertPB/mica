@@ -132,6 +132,12 @@
     margin-left: auto;
   }
 
+  .settings-row__amount {
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.5 var(--font-chrome);
+    font-variant-numeric: tabular-nums;
+  }
+
   .settings-row .segmented-control {
     width: 264px;
   }
@@ -633,6 +639,21 @@
     .settings-candidate > .btn:focus-visible {
       opacity: 1;
     }
+  }
+
+  .github-login {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .github-login__code {
+    margin-right: 4px;
+    color: var(--ink);
+    font: 500 var(--type-section) / 1.4 var(--font-machine);
+    white-space: nowrap;
+    user-select: all;
   }
 
   .settings-login__actions {

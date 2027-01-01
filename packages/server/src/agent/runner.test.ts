@@ -8,6 +8,7 @@ import type {
 	SessionStats,
 	SlashCommand,
 } from "@mica/protocol";
+import { DeltaBatch } from "../../../agent-host/src/delta-batch.ts";
 import { AgentRunner, type HostToolRegistration } from "./runner.ts";
 
 const state = (overrides: Partial<SessionState> = {}): SessionState => ({
@@ -107,7 +108,13 @@ class FakeHost {
 	>(command: Record<string, unknown>): Promise<unknown> {
 		// Every session answer carries the branch being read, as the real host does.
 		return this.#answer(command).then((data) =>
-			data !== null && typeof data === "object" ? { ...data, leafId: this.leafId } : data,
+			data !== null && typeof data === "object"
+				? {
+						...data,
+						leafId: this.leafId,
+						...(this.leafId === "appended" ? { leafIsNewest: true } : {}),
+					}
+				: data,
 		);
 	}
 
@@ -388,7 +395,7 @@ describe("AgentRunner host integration", () => {
 	 * A prompt writes an entry, which puts the newest one back on this branch. Left
 	 * pinned, the next file read would stop short of the turn just sent and hide it.
 	 */
-	test("follows the branch the child reports once a command appends", async () => {
+	test("keeps no name for the newest entry, which a session grows past", async () => {
 		const fake = new FakeHost();
 		fake.branchLandsOn = "parent-6";
 		const { runner } = makeRunner(fake, { sessionPath: "/tmp/existing.jsonl" });
@@ -400,7 +407,7 @@ describe("AgentRunner host integration", () => {
 		// A prompt returns as soon as the turn starts, so the answer that carries the
 		// new position can still be in flight. Any later command waits behind it.
 		await runner.getState();
-		expect(runner.activeTreeLeafId).toBe("appended");
+		expect(runner.activeTreeLeafId).toBeUndefined();
 	});
 
 	test("reports every leaf change to whoever is keeping it", async () => {
@@ -417,10 +424,10 @@ describe("AgentRunner host integration", () => {
 		await runner.prompt("ask again");
 		await runner.getState();
 
-		// The `undefined` between the two is the turn starting: a turn appends, and an
-		// append puts the child back on the newest entry, so the rewind is released
-		// then rather than when the answer carrying the new position arrives.
-		expect(seen).toEqual(["parent-6", undefined, "appended"]);
+		// The `undefined` is the turn starting: a turn appends, and an append puts the
+		// child back on the newest entry, so the rewind is released then rather than when
+		// the answer carrying the new position arrives.
+		expect(seen).toEqual(["parent-6", undefined]);
 	});
 
 	/*
@@ -533,6 +540,45 @@ describe("AgentRunner host integration", () => {
 		const deltas = events.filter((event) => event.type === "part.delta");
 		expect(deltas.map((event) => (event as { offset?: number }).offset)).toEqual([0, 3]);
 		expect(runner.inFlightMessage?.content).toEqual([{ type: "text", text: "Hello" }]);
+	});
+
+	test("somebody who joins while the host still holds text gets all of it once", async () => {
+		const fake = new FakeHost();
+		const { runner, events } = makeRunner(fake);
+		await runner.start();
+		const host = new DeltaBatch((event) => fake.emit(event));
+		const say = (delta: string) =>
+			host.push({
+				type: "part.delta",
+				messageId: "msg:0",
+				contentIndex: 0,
+				channel: "text",
+				delta,
+			});
+		host.push({
+			type: "message.start",
+			message: { id: "msg:0", index: 0, role: "assistant", timestamp: 1, content: [] },
+		});
+		host.push({ type: "part.start", messageId: "msg:0", contentIndex: 0, channel: "text" });
+		for (const word of ["one ", "two ", "three "]) say(word);
+
+		const seen = runner.inFlightMessage?.content;
+		const joinedAt = events.length;
+		expect(seen).toEqual([{ type: "text", text: "one " }]);
+		say("four");
+		host.flush();
+
+		expect(events.slice(joinedAt)).toEqual([
+			{
+				type: "part.delta",
+				messageId: "msg:0",
+				contentIndex: 0,
+				channel: "text",
+				delta: "two three four",
+				offset: 4,
+			},
+		]);
+		expect(runner.inFlightMessage?.content).toEqual([{ type: "text", text: "one two three four" }]);
 	});
 
 	test("routes host tools, strips execute before registration, and preserves errors", async () => {

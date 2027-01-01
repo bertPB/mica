@@ -1,5 +1,5 @@
 import type { FormEvent } from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { type ConnectionProfile, normalizeServerUrl } from "../lib/connections.ts";
 import { BrandMark } from "./BrandMark.tsx";
 import { DesktopHeader, isDesktopShell } from "./DesktopHeader.tsx";
@@ -31,13 +31,19 @@ export type ConnectionScreenProps = {
 	pending: boolean;
 	error: string | null;
 	profileErrors?: Record<string, string>;
+	/** What helps against the error of a connection, where the app can do something about it. */
+	profileHelp?: { id: string; help: ReactNode } | null;
 	initialPair?: ConnectionFormValues | null;
 	onConnect: (profile: ConnectionProfile) => void;
 	onSaveEdit: (profile: ConnectionProfile, values: ConnectionFormValues) => void;
 	onPair: (request: ConnectionPairRequest) => void;
 	onForget: (profile: ConnectionProfile) => void;
 	status?: string;
-	connectionName?: string;
+	connectionName?: string | undefined;
+	/** The server on this PC is not running, and Connect starts it. */
+	isStopped?: (profile: ConnectionProfile) => boolean;
+	/** To the screen that offers a server on this PC. */
+	onBack?: (() => void) | undefined;
 };
 
 const emptyValues: ConnectionFormValues = { name: "", serverUrl: "", code: "" };
@@ -108,13 +114,16 @@ export function ConnectionScreen({
 	pending,
 	error,
 	profileErrors = {},
+	profileHelp,
 	initialPair,
 	onConnect,
 	onSaveEdit,
 	onPair,
 	onForget,
 	status = "closed",
-	connectionName = "No connection",
+	connectionName,
+	isStopped = () => false,
+	onBack,
 }: ConnectionScreenProps) {
 	const [mode, setMode] = useState<FormMode | null>(() =>
 		profiles.length === 0 ? { kind: "add" } : null,
@@ -250,7 +259,11 @@ export function ConnectionScreen({
 										<div className="connection-screen__row">
 											<div className="connection-screen__text">
 												<span className="connection-screen__name">{profile.name}</span>
-												<span className="connection-screen__url">{profile.serverUrl}</span>
+												{isStopped(profile) ? (
+													<span className="connection-screen__hint">Stopped</span>
+												) : (
+													<span className="connection-screen__url">{profile.serverUrl}</span>
+												)}
 											</div>
 											<Button
 												type="button"
@@ -259,7 +272,7 @@ export function ConnectionScreen({
 												onClick={() => onConnect(profile)}
 												disabled={pending}
 											>
-												Connect
+												{isStopped(profile) ? (pending ? "Starting…" : "Start") : "Connect"}
 											</Button>
 											<ProfileMenu
 												disabled={pending}
@@ -271,6 +284,7 @@ export function ConnectionScreen({
 										{profileErrors[profile.id] ? (
 											<p className="connection-screen__error">{profileErrors[profile.id]}</p>
 										) : null}
+										{profileHelp?.id === profile.id ? profileHelp.help : null}
 										{profileErrors[`${profile.id}:warning`] ? (
 											<p className="connection-screen__warning">
 												{profileErrors[`${profile.id}:warning`]}
@@ -357,6 +371,16 @@ export function ConnectionScreen({
 								{profiles.length > 0 ? (
 									<Button type="button" variant="dismiss" onClick={closeForm} disabled={pending}>
 										Cancel
+									</Button>
+								) : onBack ? (
+									<Button
+										className="connection-screen__back"
+										type="button"
+										variant="dismiss"
+										onClick={onBack}
+										disabled={pending}
+									>
+										Back
 									</Button>
 								) : null}
 								<Button type="submit" variant="commit" disabled={pending}>

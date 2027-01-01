@@ -1,27 +1,38 @@
-//! Offers this Windows machine to mica without the desktop app. The agent stays on the server;
-//! the shell and file operations of its tools run here, as the signed-in user.
+//! Runs agents' work on this Windows PC. The agent stays on the server; the shell and file
+//! operations of its tools run here, as the signed-in user. The desktop app sets it up with
+//! `app`. On a machine without the app, a person does with the other commands.
 
+mod app;
 mod connection;
+mod place;
 mod store;
 
 use std::process::ExitCode;
 use std::time::Duration;
 
+use connection::Ended;
 use store::{Fact, Store};
 use url::Url;
 
 const USAGE: &str = "Usage:
   mica-runner pair <pair link, or code> [--server <url>] [--name <device name>]
-  mica-runner allow always | ask
+  mica-runner unpair [--server <url>]
+  mica-runner allow always | ask [--server <url>]
   mica-runner run
-  mica-runner status";
+  mica-runner status
+  mica-runner version";
 
 #[derive(Debug, PartialEq)]
 enum Command {
 	Pair { server: String, code: String, name: Option<String> },
-	Allow { always: bool },
+	Unpair { server: Option<String> },
+	Allow { always: bool, server: Option<String> },
 	Run,
 	Status,
+	Version,
+	/// For the desktop app and its uninstaller, so not in the usage.
+	App,
+	Uninstall { with_data: bool },
 }
 
 fn main() -> ExitCode {
@@ -44,13 +55,31 @@ fn main() -> ExitCode {
 fn parse(args: &[String]) -> Result<Command, String> {
 	let words: Vec<&str> = args.iter().map(String::as_str).collect();
 	match words.as_slice() {
-		["allow", "always"] => Ok(Command::Allow { always: true }),
-		["allow", "ask"] => Ok(Command::Allow { always: false }),
+		["allow", mode @ ("always" | "ask"), rest @ ..] => {
+			Ok(Command::Allow { always: *mode == "always", server: parse_server(rest)? })
+		}
+		["unpair", rest @ ..] => Ok(Command::Unpair { server: parse_server(rest)? }),
 		["run"] => Ok(Command::Run),
 		["status"] => Ok(Command::Status),
+		["version"] => Ok(Command::Version),
+		["app"] => Ok(Command::App),
+		["uninstall"] => Ok(Command::Uninstall { with_data: false }),
+		["uninstall", "--data"] => Ok(Command::Uninstall { with_data: true }),
 		["pair", rest @ ..] => parse_pair(rest),
 		_ => Err(USAGE.into()),
 	}
+}
+
+fn parse_server(words: &[&str]) -> Result<Option<String>, String> {
+	match words {
+		[] => Ok(None),
+		["--server", server] => origin_of(server).map(Some),
+		_ => Err(USAGE.into()),
+	}
+}
+
+fn origin_of(server: &str) -> Result<String, String> {
+	Ok(mica_pc::server_root(server)?.origin().ascii_serialization())
 }
 
 fn parse_pair(words: &[&str]) -> Result<Command, String> {
@@ -74,8 +103,7 @@ fn parse_pair(words: &[&str]) -> Result<Command, String> {
 		Err(_) => (target.to_owned(), None),
 	};
 	let server = server.or(linked).ok_or("Name the server with --server <url>")?;
-	let server = mica_pc::server_root(&server)?.origin().ascii_serialization();
-	Ok(Command::Pair { server, code, name })
+	Ok(Command::Pair { server: origin_of(&server)?, code, name })
 }
 
 /// The code and server in a `mica://pair` link, or in the page link `mica --open` uses.
@@ -89,68 +117,106 @@ fn linked_pairing(url: &Url) -> Option<(String, Option<String>)> {
 }
 
 fn execute(command: Command) -> Result<ExitCode, String> {
-	let store = Store::open()?;
 	match command {
+		Command::App => return app::answer(),
+		Command::Version => println!("{}", place::version()),
+		Command::Run => return run(&Store::open()?),
+		Command::Status => return status(&Store::open()?),
+		Command::Uninstall { with_data } => place::uninstall(&Store::open()?, with_data)?,
 		Command::Pair { server, code, name } => {
+			let store = Store::open()?;
 			let name = name.unwrap_or_else(machine_name);
-			let pairing = block_on(connection::pair(&server, &code, &name))?;
-			store.save_pairing(&pairing)?;
-			println!("Paired with {server} as {}.", pairing.device);
+			store.drop_unreadable();
+			let (device, credential) = block_on(connection::pair(&server, &code, &name))?;
+			store.update(|config| config.paired(&server, device.clone(), credential))?;
+			println!("Paired with {server} as {device}.");
 		}
-		Command::Allow { always } => {
-			store.set_always_allow(always)?;
-			println!("Confirmation: {}", mode(always));
+		Command::Unpair { server } => {
+			let store = Store::open()?;
+			known(&store, server.as_deref())?;
+			store.update(|config| {
+				config.servers.retain(|entry| server.as_ref().is_some_and(|it| *it != entry.server));
+			})?;
+			println!("Unpaired.");
 		}
-		Command::Status => return Ok(status(&store)),
-		Command::Run => {
-			#[cfg(windows)]
-			leave_own_console();
-			if store.sealed().is_none() {
-				store.log("Not paired. Run mica-runner pair first.");
-				return Ok(ExitCode::FAILURE);
+		Command::Allow { always, server } => {
+			let store = Store::open()?;
+			known(&store, server.as_deref())?;
+			let config = store.update(|config| {
+				for entry in &mut config.servers {
+					if server.as_ref().is_none_or(|it| *it == entry.server) {
+						entry.always = always;
+					}
+				}
+			})?;
+			for entry in &config.servers {
+				println!("Confirmation for {}: {}", entry.server, mode(entry.always));
 			}
-			// Not a failure: a scheduled task may start this again and again to keep it running.
-			let Some(_running) = hold_running(&store) else {
-				println!("mica-runner already runs for this user.");
-				return Ok(ExitCode::SUCCESS);
-			};
-			block_on(connection::run(&store));
 		}
 	}
 	Ok(ExitCode::SUCCESS)
 }
 
-/// A `status` that looks at this moment is in the way for an instant.
-fn hold_running(store: &Store) -> Option<std::fs::File> {
-	(0..5).find_map(|_| {
-		store.hold(Fact::Running).or_else(|| {
-			std::thread::sleep(Duration::from_millis(100));
-			None
-		})
-	})
+fn known(store: &Store, server: Option<&str>) -> Result<(), String> {
+	let config = store.read()?;
+	match server {
+		_ if config.servers.is_empty() => Err("Not paired. Run mica-runner pair first.".into()),
+		Some(server) if config.server(server).is_none() => Err(format!("Not paired with {server}")),
+		_ => Ok(()),
+	}
 }
 
-/// Succeeds only while agents can reach this machine.
-fn status(store: &Store) -> ExitCode {
-	match store.sealed().map(|sealed| Store::unseal(&sealed)) {
-		Some(Ok(pairing)) => {
-			println!("Paired: yes");
-			println!("Server: {}", pairing.server);
-			println!("Device: {}", pairing.device);
+fn run(store: &Store) -> Result<ExitCode, String> {
+	#[cfg(windows)]
+	leave_own_console();
+	let config = store.read().inspect_err(|reason| store.log(reason))?;
+	if config.servers.is_empty() {
+		store.log("Not paired. Run mica-runner pair first.");
+		return Ok(ExitCode::FAILURE);
+	}
+	let own = place::Own::now()?;
+	// Asked again at the end: who turned a server on meanwhile saw this one run and started no other.
+	while store.read()?.is_used() {
+		// Not a failure: a scheduled task may start this again and again to keep it running.
+		let held = store
+			.hold_soon(Fact::Follows)
+			.and_then(|follows| Some((follows, store.hold_soon(Fact::Running)?)));
+		let Some(held) = held else {
+			println!("mica-runner already runs for this user.");
+			break;
+		};
+		let ended = block_on(connection::run(store, &own));
+		drop(held);
+		match ended {
+			Ended::Unused => {}
+			Ended::Removed => break,
+			Ended::Replaced => {
+				store.log("Starting the new version");
+				own.start_again()?;
+				break;
+			}
 		}
-		Some(Err(reason)) => println!("Paired: no\n{reason}"),
-		None => println!("Paired: no"),
 	}
-	println!("Confirmation: {}", mode(store.always_allow()));
-	let word = |fact| if store.is_held(fact) { "yes" } else { "no" };
-	println!("Running: {}", word(Fact::Running));
-	let connected = word(Fact::Connected);
-	println!("Connected: {connected}");
-	if connected == "yes" {
-		ExitCode::SUCCESS
-	} else {
-		ExitCode::FAILURE
+	Ok(ExitCode::SUCCESS)
+}
+
+/// Succeeds only while agents can reach this machine from every server that may use it.
+fn status(store: &Store) -> Result<ExitCode, String> {
+	let word = |is_so| if is_so { "yes" } else { "no" };
+	let config = store.read()?;
+	println!("Paired: {}", word(!config.servers.is_empty()));
+	println!("Running: {}", word(store.is_held(Fact::Running)));
+	let mut reached = config.is_used();
+	for entry in &config.servers {
+		let connected = store.is_held(Fact::Connected(&entry.server));
+		reached &= connected || !entry.allowed;
+		println!("\nServer: {}", entry.server);
+		println!("Device: {}", entry.device);
+		println!("Allowed: {}", word(entry.allowed));
+		println!("Confirmation: {}", mode(entry.always));
+		println!("Connected: {}", word(connected));
 	}
+	Ok(if reached { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
 fn mode(always: bool) -> &'static str {
@@ -166,11 +232,14 @@ fn machine_name() -> String {
 }
 
 fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
-	tokio::runtime::Builder::new_current_thread()
+	let runtime = tokio::runtime::Builder::new_current_thread()
 		.enable_all()
 		.build()
-		.expect("the runtime could not start")
-		.block_on(future)
+		.expect("the runtime could not start");
+	let result = runtime.block_on(future);
+	// What was ended gets this long to stop by itself. Nothing outlives this process.
+	runtime.shutdown_timeout(Duration::from_secs(5));
+	result
 }
 
 /// Before Windows 11 24H2 the manifest does not keep a console away. Close the one that was
@@ -244,8 +313,14 @@ mod tests {
 
 	#[test]
 	fn only_the_exact_words_change_the_confirmation() {
-		assert_eq!(parsed(&["allow", "always"]), Ok(Command::Allow { always: true }));
-		assert_eq!(parsed(&["allow", "ask"]), Ok(Command::Allow { always: false }));
+		let allow = |always, server: Option<&str>| {
+			Ok(Command::Allow { always, server: server.map(Into::into) })
+		};
+		assert_eq!(parsed(&["allow", "always"]), allow(true, None));
+		assert_eq!(
+			parsed(&["allow", "ask", "--server", "https://a.example/"]),
+			allow(false, Some("https://a.example")),
+		);
 		for args in [&["allow"][..], &["allow", "yes"], &["allow", "always", "x"], &["pair", "A", "B"], &[]] {
 			assert_eq!(parsed(args), Err(USAGE.into()), "{args:?}");
 		}

@@ -141,6 +141,8 @@ type FakeClient = {
 type HarnessOptions = {
 	interruptedWork?: InterruptedWork;
 	resumeState?: "resumed" | "running" | "finished";
+	restartWindowMs?: number;
+	archived?: string[];
 	sessions?: Array<Pick<SessionSummary, "id" | "path" | "cwd" | "experience" | "target">>;
 	pc?: SupervisorOptions["pc"];
 	projectTrust?: ProjectTrust;
@@ -458,6 +460,7 @@ function makeHarness(options: HarnessOptions = {}) {
 		// Fake spawner and fake directories, so nothing here is on disk.
 		directoryExists: async () => true,
 		clock: () => now,
+		...(options.restartWindowMs === undefined ? {} : { restartWindowMs: options.restartWindowMs }),
 	});
 	const supervisor = new SessionSupervisor(
 		{
@@ -467,6 +470,7 @@ function makeHarness(options: HarnessOptions = {}) {
 			plan,
 			browser: options.browser,
 			interruptedWork: options.interruptedWork,
+			archivedSessionIds: () => options.archived ?? [],
 			asks,
 			approvals,
 			artifacts: options.artifacts,
@@ -912,7 +916,7 @@ describe("SessionSupervisor host integration", () => {
 			});
 			const leafId = "tool-result-leaf";
 			source.emitHandoff({ callId, leafId });
-			if (cancelled) expect(supervisor.cancelWorkspaceContinuation("s1")).toBe(true);
+			if (cancelled) expect(supervisor.cancelContinuation("s1")).toBe(true);
 			await supervisor.withSessionOperation("s1", async () => undefined);
 			expect(sessionEvents.filter(({ event }) => event.type === "session.error")).toEqual([]);
 			if (cancelled) {
@@ -1764,7 +1768,14 @@ describe("SessionSupervisor host integration", () => {
 		chat.emit({ type: "agent.start" });
 		expect(store.get("chat")).toBeUndefined();
 		session.emit({ type: "agent.start" });
-		expect(store.get("s1")).toEqual({ turn: true, planning: false, resumes: 0, helpers: [] });
+		const working = {
+			turn: true,
+			queueParked: false,
+			planning: false,
+			resumes: 0,
+			helpers: [],
+		};
+		expect(store.get("s1")).toEqual(working);
 		session.emit({
 			type: "state",
 			state: {
@@ -1789,20 +1800,152 @@ describe("SessionSupervisor host integration", () => {
 		});
 		session.emit({ type: "state", state: { ...session.state, backgroundAgentIds: [] } });
 		expect(store.get("s1")).toBeUndefined();
-		session.emit({ type: "agent.start" });
-		session.emitGone("host died");
+		const waiting = { ...session.state, queuedMessageCount: 1 };
+		session.emit({ type: "state", state: { ...waiting, queueParked: true } });
 		expect(store.get("s1")).toBeUndefined();
-		await supervisor.attach("s1");
-		const replacement = clients.get("/work/a")?.sessions.get("s1");
-		if (!replacement) throw new Error("missing replacement");
-		replacement.emit({ type: "agent.start" });
+		session.emit({ type: "state", state: waiting });
+		expect(store.get("s1")).toMatchObject({ turn: false, queueParked: false });
+		session.emit({ type: "state", state: session.state });
+		expect(store.get("s1")).toBeUndefined();
+		session.emit({ type: "agent.start" });
+		await supervisor.get("s1")?.abort();
+		expect(store.get("s1")).toBeUndefined();
+		session.emit({ type: "agent.start" });
 		await supervisor.stopAll();
 		await store.flush();
 		const reloaded = new InterruptedWork(path);
 		await reloaded.load();
-		expect(reloaded.entries()).toEqual([
-			["s1", { turn: true, planning: false, resumes: 0, helpers: [] }],
-		]);
+		expect(reloaded.entries()).toEqual([["s1", working]]);
+	});
+
+	describe("a host that dies", () => {
+		async function dying(options: Partial<HarnessOptions> = {}) {
+			const root = await mkdtemp(join(tmpdir(), "host-death-"));
+			roots.push(root);
+			const store = new InterruptedWork(join(root, "work.json"));
+			const harness = makeHarness({
+				interruptedWork: store,
+				resumeState: "resumed",
+				restartWindowMs: 40,
+				sessions: [
+					{ id: "s1", path: "/sessions/s1.jsonl", cwd: "/work/a" },
+					{ id: "s2", path: "/sessions/s2.jsonl", cwd: "/work/a" },
+				],
+				...options,
+			});
+			const session = (id: string) => {
+				const found = harness.clients.get("/work/a")?.sessions.get(id);
+				if (!found) throw new Error(`no session ${id}`);
+				return found;
+			};
+			const resumes = (id: string) =>
+				session(id).sent.filter(({ type }) => type === "session.resumeInterrupted");
+			const told = (id: string) =>
+				harness.sessionEvents.filter(({ sessionId }) => sessionId === id).map(({ event }) => event);
+			const settled = async (id: string) => {
+				for (let i = 0; i < 100 && harness.supervisor.isRecovering(id); i++) await Bun.sleep(5);
+				expect(harness.supervisor.isRecovering(id)).toBe(false);
+			};
+			return { ...harness, store, session, resumes, told, settled };
+		}
+
+		test("goes on with every session that was working, and says nothing ended", async () => {
+			const h = await dying();
+			await h.supervisor.attach("s1");
+			await h.supervisor.attach("s2");
+			h.session("s1").emit({ type: "agent.start" });
+			h.session("s1").emitGone("host exited with signal SIGKILL");
+			h.session("s2").emitGone("host exited with signal SIGKILL");
+			expect(h.supervisor.isBusy("s1")).toBe(true);
+			await h.settled("s1");
+			expect(h.resumes("s1")).toEqual([
+				expect.objectContaining({
+					turnNote: expect.stringContaining("signal SIGKILL"),
+					continueQueue: true,
+					crashed: true,
+				}),
+			]);
+			expect(h.told("s1").map(({ type }) => type)).not.toContain("agent.end");
+			expect(h.told("s1").map(({ type }) => type)).not.toContain("session.error");
+			expect(h.store.get("s1")?.resumes).toBe(1);
+			expect(h.resumes("s2")).toEqual([]);
+			expect(h.told("s2")).toContainEqual(
+				expect.objectContaining({
+					type: "session.error",
+					error: expect.objectContaining({
+						message: expect.stringContaining("Sending a message starts a fresh agent"),
+					}),
+				}),
+			);
+		});
+
+		test("waits before the second attempt and then gives up with a message", async () => {
+			const h = await dying();
+			await h.supervisor.attach("s1");
+			h.session("s1").emit({ type: "agent.start" });
+			h.session("s1").emitGone("out of memory");
+			await h.settled("s1");
+			h.session("s1").emit({ type: "agent.start" });
+			h.session("s1").emitGone("out of memory");
+			await expect(h.supervisor.attach("s1")).rejects.toThrow("continues by itself");
+			expect(h.supervisor.streamingSessionIds()).toEqual(["s1"]);
+			expect(h.resumes("s1")).toHaveLength(1);
+			expect(h.told("s1")).toContainEqual(
+				expect.objectContaining({
+					type: "extension.notice",
+					message: expect.stringContaining("continues by itself"),
+				}),
+			);
+			await h.settled("s1");
+			expect(h.resumes("s1")).toHaveLength(2);
+			h.session("s1").emit({ type: "agent.start" });
+			h.session("s1").emitGone("out of memory");
+			await h.settled("s1");
+			expect(h.resumes("s1")).toHaveLength(2);
+			expect(h.store.get("s1")).toBeUndefined();
+			expect(h.told("s1")).toContainEqual(
+				expect.objectContaining({
+					type: "session.error",
+					error: expect.objectContaining({ message: expect.stringContaining("out of memory") }),
+				}),
+			);
+			expect(h.globalEvents.at(-1)).toMatchObject({ attachment: "failed" });
+			expect(await h.supervisor.attach("s1").then((runner) => runner.started)).toBe(true);
+		});
+
+		test.each(["stopped", "archived", "shut down"] as const)("stays down when %s", async (how) => {
+			const h = await dying(how === "archived" ? { archived: ["s1"] } : {});
+			await h.supervisor.attach("s1");
+			const session = h.session("s1");
+			session.emit({ type: "agent.start" });
+			if (how === "stopped") await h.supervisor.get("s1")?.abort({ continueQueue: true });
+			if (how === "shut down") await h.supervisor.stopAll();
+			session.emitGone("host died");
+			await h.settled("s1");
+			expect(h.resumes("s1")).toEqual([]);
+			if (how === "shut down") expect(h.store.get("s1")).toBeDefined();
+			else {
+				expect(h.store.get("s1")).toBeUndefined();
+				expect(h.told("s1").map(({ type }) => type)).toContain("agent.end");
+			}
+		});
+
+		test("is held back by a Stop during the wait", async () => {
+			const h = await dying();
+			await h.supervisor.attach("s1");
+			h.session("s1").emit({ type: "agent.start" });
+			h.session("s1").emitGone("first");
+			await h.settled("s1");
+			h.session("s1").emit({ type: "agent.start" });
+			h.session("s1").emitGone("second");
+			expect(h.supervisor.cancelContinuation("s1")).toBe(true);
+			expect(h.supervisor.isBusy("s1")).toBe(false);
+			expect(h.supervisor.streamingSessionIds()).toEqual([]);
+			await Bun.sleep(60);
+			expect(h.resumes("s1")).toHaveLength(1);
+			expect(h.store.get("s1")).toBeUndefined();
+			expect(h.told("s1")).toContainEqual({ type: "turn.end" });
+		});
 	});
 
 	test.each(["finished", "resumed", "running", "limit", "missing"] as const)(
@@ -1814,6 +1957,7 @@ describe("SessionSupervisor host integration", () => {
 			const sessionId = scenario === "missing" ? "missing" : "s1";
 			await store.set(sessionId, {
 				turn: scenario !== "resumed",
+				queueParked: false,
 				planning: true,
 				helpers: [{ id: "child", description: "Check CI" }],
 			});
@@ -1823,20 +1967,24 @@ describe("SessionSupervisor host integration", () => {
 			}
 			const snapshot = store.get(sessionId);
 			if (!snapshot) throw new Error("missing record");
-			const { supervisor, plan } = makeHarness({
+			const { supervisor, plan, globalEvents } = makeHarness({
 				interruptedWork: store,
 				resumeState: scenario === "resumed" || scenario === "running" ? scenario : "finished",
 			});
 			try {
 				await supervisor.resumeInterrupted(sessionId, snapshot);
 				if (scenario === "resumed" || scenario === "running") {
-					expect(store.get(sessionId)).toEqual({
-						...snapshot,
-						resumes: scenario === "resumed" ? 1 : 0,
-					});
+					expect(store.get(sessionId)).toEqual({ ...snapshot, resumes: 1 });
 					expect(plan.isPlanning(sessionId)).toBe(true);
 				} else {
 					expect(store.get(sessionId)).toBeUndefined();
+					// A browser that connected meanwhile was told that it is working.
+					if (scenario !== "missing")
+						expect(globalEvents).toContainEqual({
+							type: "session.activity",
+							sessionId,
+							streaming: false,
+						});
 				}
 			} finally {
 				await supervisor.stopAll();

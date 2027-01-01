@@ -310,7 +310,8 @@ The layering is the signature of the design.
   rule under its head.
 - The **rail** stands on the ground right of the last sheet, with no sheet of its own.
 - The **desktop app** adds a 40px title strip on the ground above the sheets with the
-  brand, the connection and PC work, because the window's own controls need the room.
+  brand, the connection and PC work, because the window's own controls need the room. It may
+  also hold an offered update. With no saved connection it shows none, not a broken one.
 - A **card** sits inside a sheet on `--surface`.
 
 The reading column is `--reading-width` with a 24px gutter; the transcript, composer,
@@ -796,7 +797,7 @@ change of model ends a run.
   `Running  Waiting for the CI checks of #12`, and once settled those words alone. The code is
   in the opened step. Without such words the lines show the command: `Ran bun test`.
 
-No progress bar in any state: how many calls remain is unknowable. A path step names the
+No progress bar in any state of a run: how many calls remain is unknowable. A path step names the
 file, its mono diff count and its folder in `--text-ghost`. A failed step adds `failed`; an
 unsettled or edit step opens by default. Output shows eight lines with `Show all N lines` (a
 running command its newest eight). A `start_service` or `start_job` step that returned its
@@ -939,7 +940,18 @@ with Now, Trend and Spend. A figure from 80% takes `--live-readable`. A partial 
 ### Connections and devices
 
 - **The connection screen** is one 440px column in the middle of the ground: the brand, then a
-  card with the saved connections as 52px rows, or the form to add one.
+  card with the saved connections as 52px rows, or the form to add one. A stopped server on
+  this PC says `Stopped` in place of its address, and its button is Start.
+- **The first start on Windows** is the same card with two choices as filled rows: a server on
+  this PC, or one that exists. The setup stays in that card: the question with the option rows
+  of the ask card, then the steps, each with a check, the running chip or a quiet dot, and a
+  straw chip where it waits for the person. One action takes the accent, and the way back is a
+  quiet word at the left. A problem is the same card: what is wrong, then what helps.
+- **A meter filled with the facets** shows a download there, at 6px. Only where the total is
+  known, and nowhere else.
+- **An update** is offered in the title strip and in Settings > This app, in words and with one
+  outline button, once it is downloaded. While it runs the whole window is the card with the
+  steps, and a failure is that card with what helps.
 - **Devices** is a modal: the pairing code in mono in a well with the time it has left, then
   the paired devices as rows. Revoking another device does not ask; revoking this one does.
   A device that can only offer its machine to agents says "Own machine only" next to its name.
@@ -1009,6 +1021,7 @@ and `.mono`. Rules go in `@layer components`, named `block__element--modifier`. 
 | `projects.css` | thread rows, the Project pane, the new-project page |
 | `settings-page.css`, `settings.css` | the page, nav and phone pane of Settings; the cards, rows and editors in it |
 | `connections.css` | the connection screen and Devices |
+| `local-setup.css` | the first start and the setup of a server on this PC |
 | `usage.css` | Session stats, Usage and its charts |
 | `worktrees.css` | Delete worktree and Worktrees |
 | `prose.css` | markdown, code, tables, diffs |

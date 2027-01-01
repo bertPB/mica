@@ -1,0 +1,283 @@
+#!/bin/bash
+# What happens inside the distribution, called by mica-local.ps1 as root.
+#
+# /opt/mica/versions/<version>-<build>   the program, owned by root
+# /opt/mica/current, previous            links to two of them
+# /opt/mica/trial                        there until the current version has answered once. Empty as
+#                                        long as that version cannot have changed anything
+# /var/lib/mica/before-update.tar        small state from before its first start
+# /home/mica                             all data
+#
+# Each command but `run` ends with one line of JSON. Below /home/mica nothing is opened as root,
+# because an agent can put a link there.
+set -euo pipefail
+umask 022 # The one from wsl.conf starts with 0.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8
+
+HERE=$(dirname "$(readlink -f "$0")")
+OPT=/opt/mica
+HOME_DIR=/home/mica
+STATE=$HOME_DIR/.mica/server
+AS_MICA=(
+	setpriv --reuid=mica --regid=mica --init-groups --inh-caps=-all --bounding-set=-all
+	--no-new-privs --seccomp-filter /etc/mica/no-windows.bpf
+	env -i HOME=$HOME_DIR USER=mica LOGNAME=mica SHELL=/bin/bash LANG=C.UTF-8
+	TMPDIR=$HOME_DIR/.mica/tmp NPM_CONFIG_PREFIX=$HOME_DIR/.local
+	"PATH=/usr/local/bin:/usr/bin:/bin:$HERE/bin:$HOME_DIR/.local/bin"
+	MICA_LOG_FILE=$STATE/logs/mica.log MICA_CHROMIUM="$HERE/chromium"
+)
+
+fail() {
+	jq -cn --arg error "$1" --arg message "$2" '{ok: false, error: $error, message: $message}'
+	exit 1
+}
+version_of() { [ ! -e "$1/manifest.json" ] || jq -r .version "$1/manifest.json"; }
+build_of() { [ ! -e "$1/manifest.json" ] || jq -r '.version + "-" + .build' "$1/manifest.json"; }
+running() { ! flock -n /run/mica/lock true; }
+healthy() { curl -fsS -m 4 -o /dev/null "http://127.0.0.1:$1/api/health" 2>/dev/null; }
+apt() {
+	# A stop during an earlier installation leaves packages half set up.
+	dpkg --configure -a >>/var/log/mica-apt.log 2>&1 || true
+	DEBIAN_FRONTEND=noninteractive timeout "$1" apt-get -q -y -o Dpkg::Options::=--force-confold \
+		-o DPkg::Lock::Timeout=300 "${@:2}" >>/var/log/mica-apt.log 2>&1
+}
+
+# What an older version may not be able to read after a newer one: the paired devices, settings,
+# projects and memories. A list of folders, and only the files directly in them, so that no file of
+# a person or an agent is ever put back to an older one. Not sign-ins to models: an old one is
+# refused once it has been renewed.
+save_state() {
+	"${AS_MICA[@]}" bash -c '
+		cd "$HOME"
+		shopt -s nullglob
+		for dir in .mica/server .mica/server/mica .mica/server/mica/projects/* \
+			.pi/agent .pi/agent/.mica .pi/agent/mica .pi/agent/mica/services .pi/agent/mica/actions; do
+			[ ! -d "$dir" ] || find "$dir" -maxdepth 1 -type f ! -name auth.json \
+				! -name "transcript-search.sqlite*" ! -name session-scans.json -print0
+		done | tar -cf - --ignore-failed-read --null --verbatim-files-from -T -' >"$1.new" && mv "$1.new" "$1"
+}
+
+restore_state() {
+	local copy=/var/lib/mica/before-update.tar
+	[ -e $copy ] || fail no_copy 'There is no copy of the state from before the update.'
+	save_state /var/lib/mica/replaced.tar || true
+	# What is left in the log of a database would be written into the older one.
+	"${AS_MICA[@]}" bash -c '
+		set -eo pipefail
+		cd "$HOME"
+		tar -tf "$1" | sed -n "s/[.]sqlite$/&/p" | while IFS= read -r name; do rm -f "$name-wal" "$name-shm"; done
+		tar -xf "$1"' mica $copy
+}
+
+install_chromium() {
+	if apt 120 update && apt 1200 install --no-install-recommends \
+		chromium fonts-liberation fonts-dejavu-core fonts-noto-color-emoji; then
+		touch /var/lib/mica/chromium
+	else
+		touch /run/mica/chromium-failed
+		sleep 3 # For who waits. The next request tries again.
+		rm -f /run/mica/chromium-failed
+	fi
+}
+
+# All distributions share /mnt/wsl, and Docker Desktop has sockets there that could open the drives.
+# /etc/wsl.conf calls this too, for a shell that is opened while the server does not run.
+hide_shared() {
+	mkdir -p /run/mica
+	exec 6>/run/mica/hide-lock
+	flock 6
+	if [ ! -L /mnt/wsl/resolv.conf ]; then
+		: >/run/mica/resolv.conf
+		[ ! -e /mnt/wsl/resolv.conf ] || mount --bind /mnt/wsl/resolv.conf /run/mica/resolv.conf
+		mount --make-rprivate /mnt/wsl
+		mount -t tmpfs -o mode=755 tmpfs /mnt/wsl
+		ln -s /run/mica/resolv.conf /mnt/wsl/resolv.conf
+	fi
+	exec 6>&-
+}
+
+run() {
+	local port=$1 pid='' up=false begin failures=0 request restarts=0
+	mkdir -p /run/mica
+	exec 9>/run/mica/lock
+	# `status` holds it for a moment.
+	flock -w 5 9 || exit 3
+	echo $$ >/run/mica/pid
+	echo "$HERE" >/run/mica/running
+	hide_shared
+	echo "$port" >/var/lib/mica/port
+	rm -f /run/mica/requests
+	mkfifo -m 622 /run/mica/requests
+	chmod 622 /run/mica/requests
+	exec 8<>/run/mica/requests
+
+	stop_server() {
+		trap '' TERM INT HUP
+		[ -n "$pid" ] || exit 0
+		kill -TERM "$pid" 2>/dev/null || exit 0
+		for _ in $(seq 150); do kill -0 "$pid" 2>/dev/null || exit 0; sleep 0.1; done
+		kill -KILL "$pid" 2>/dev/null
+		exit 0
+	}
+	trap stop_server TERM INT HUP
+
+	if [ -e $OPT/trial ] && [ ! -s $OPT/trial ]; then
+		save_state /var/lib/mica/before-update.tar
+		echo saved >$OPT/trial
+	fi
+
+	while :; do
+		# Helpers keep their transcripts in the temporary directory, and nothing else in it is
+		# meant to outlive the server.
+		setsid "${AS_MICA[@]}" bash -c '
+			mkdir -p "$TMPDIR" "$HOME/.mica/server/logs"
+			find "$TMPDIR" -mindepth 1 -maxdepth 1 ! -name "pi-subagents-*" -exec rm -rf {} +
+			log=$HOME/.mica/server/logs/stderr.log
+			[ "$(stat -c %s "$log" 2>/dev/null || echo 0)" -lt 5242880 ] || mv -f "$log" "$log.1"
+			cd "$HOME"
+			exec "$1/bin/bun" run "$1/packages/cli/src/server-main.ts" --host 127.0.0.1 --port "$2" \
+				>/dev/null 2>>"$log"' mica "$HERE" "$port" 8<&- 9<&- </dev/null &
+		pid=$!
+		begin=$SECONDS
+		failures=0
+		while kill -0 "$pid" 2>/dev/null; do
+			if healthy "$port"; then
+				$up || rm -f $OPT/trial
+				up=true
+				failures=0
+			elif [ $((SECONDS - begin)) -gt 90 ] && [ $((++failures)) -ge 6 ]; then
+				# A blocked event loop runs no signal handler, so KILL follows.
+				kill -TERM "$pid" 2>/dev/null || true
+				sleep 10
+				kill -KILL "$pid" 2>/dev/null || true
+			fi
+			request=''
+			read -r -t "$($up && echo 15 || echo 0.3)" -u 8 request || true
+			if [ "$request" = chromium ] && [ ! -e /var/lib/mica/chromium ]; then
+				(flock -n 7 && install_chromium) 7>/run/mica/chromium-lock 8<&- 9<&- &
+			fi
+		done
+		# A version that never answered is for the caller to judge, not to try for ever.
+		$up || exit 1
+		[ $((SECONDS - begin)) -lt 300 ] || restarts=0
+		[ $((++restarts)) -le 5 ] || exit 1
+		sleep "$restarts"
+	done
+}
+
+stop() {
+	if running; then
+		kill -TERM "$(cat /run/mica/pid)"
+		for _ in $(seq 200); do running || break; sleep 0.1; done
+	fi
+	echo '{"ok":true}'
+}
+
+status() {
+	local is_running=false is_healthy=false port dir current previous
+	port=$(cat /var/lib/mica/port 2>/dev/null || echo 0)
+	current=$(readlink -f $OPT/current)
+	previous=$(readlink -f $OPT/previous || true)
+	dir=$current
+	mkdir -p /run/mica
+	if running; then
+		is_running=true
+		! healthy "$port" || is_healthy=true
+		dir=$(cat /run/mica/running 2>/dev/null || true)
+		[ -e "$dir/manifest.json" ] || dir=$current
+	fi
+	jq -cn --argjson running $is_running --argjson healthy $is_healthy --argjson port "$port" \
+		--arg version "$(version_of "$dir")" --argjson protocol "$(jq .protocolVersion "$dir/manifest.json")" \
+		--arg previous "$([ "$previous" = "$current" ] || version_of "$previous")" \
+		--argjson outdated "$([ "$dir" = "$current" ] && echo false || echo true)" \
+		--argjson trial "$([ -e $OPT/trial ] && echo true || echo false)" '{ok: true, running: $running,
+			healthy: $healthy, outdated: $outdated, port: $port, version: $version,
+			protocolVersion: $protocol, previousVersion: $previous, trial: $trial}'
+}
+
+# The unpacked bundle this file belongs to becomes the current version.
+activate() {
+	local build old missing
+	[ "$HERE" = $OPT/new ] || fail usage 'activate runs from a new bundle'
+	build=$(build_of "$HERE")
+	old=$(readlink $OPT/current || true)
+	# A version that never answered is not one to go back to.
+	[ ! -e $OPT/trial ] || [ ! -e $OPT/previous ] || old=$(readlink $OPT/previous)
+	[ "$(jq .base "$HERE/manifest.json")" = "$(cat /etc/mica/base)" ] ||
+		fail base_unsupported 'This version needs another base system.'
+
+	if [ "$(build_of $OPT/current)" != "$build" ]; then
+		missing=$(comm -23 <(jq -r '.packages[]' "$HERE/manifest.json" | sort) \
+			<(dpkg-query -W -f '${db:Status-Abbrev}${Package}\n' | sed -n 's/^ii //p' | sort))
+		if [ -n "$missing" ]; then
+			# shellcheck disable=SC2086
+			apt 120 update && apt 1200 install --no-install-recommends $missing ||
+				fail system_packages_failed 'Could not download system packages this version needs.'
+		fi
+		# Security fixes for Debian, Node, gh and Chromium. Without a connection mica still updates.
+		if [ -n "$old" ]; then apt 120 update && apt 1200 upgrade || true; fi
+		apt-get clean
+
+		cp "$HERE/no-windows.bpf" /etc/mica/no-windows.bpf
+		rm -rf "${OPT:?}/versions/$build"
+		mv "$HERE" "$OPT/versions/$build"
+		# The copy of an earlier update goes, unless a version that failed has already run on it.
+		if [ ! -s $OPT/trial ]; then
+			rm -f /var/lib/mica/before-update.tar
+			: >$OPT/trial
+		fi
+		sync
+		[ -z "$old" ] || ln -sfnT "$old" $OPT/previous
+		ln -sfnT "versions/$build" $OPT/.link
+		mv -T $OPT/.link $OPT/current
+		for dir in $OPT/versions/*; do
+			case "versions/$(basename "$dir")" in "versions/$build" | "$old") ;; *) rm -rf "$dir" ;; esac
+		done
+	else
+		rm -rf "$HERE"
+	fi
+	jq -cn --arg version "$(version_of $OPT/current)" '{ok: true, version: $version}'
+}
+
+# The previous version becomes the current one. After `failed` the state from before the update
+# comes back first and the version that did not start goes last, so that after an interruption the
+# next start does it again.
+back() {
+	local current previous from
+	current=$(readlink $OPT/current || true)
+	previous=$(readlink $OPT/previous || true)
+	[ -n "$previous" ] && [ "$previous" != "$current" ] && [ -e "$OPT/$previous/manifest.json" ] ||
+		fail no_previous_version 'There is no previous version to go back to.'
+	from=$(version_of $OPT/current)
+	if [ "${1:-}" = failed ] && [ -s $OPT/trial ]; then restore_state; fi
+	ln -sfnT "$previous" $OPT/.link
+	mv -T $OPT/.link $OPT/current
+	rm -f $OPT/trial
+	if [ "${1:-}" = failed ]; then
+		rm -rf "$OPT/previous" "${OPT:?}/$current"
+	else
+		ln -sfnT "$current" $OPT/previous
+	fi
+	jq -cn --arg from "$from" '{ok: true, from: $from}'
+}
+
+pair() {
+	local output code expires
+	output=$("${AS_MICA[@]}" "$HERE/bin/bun" run "$HERE/packages/cli/src/server-main.ts" pair) ||
+		fail pair_failed 'The server could not make a pairing code.'
+	code=$(sed -n 's/^Pairing code: //p' <<<"$output")
+	expires=$(sed -n 's/^Expires: //p' <<<"$output")
+	jq -cn --arg code "$code" --arg expires "$expires" '{ok: true, code: $code, expiresAt: $expires}'
+}
+
+case "${1:-}" in
+	run) run "$2" ;;
+	hide-shared) hide_shared ;;
+	stop) stop ;;
+	status) status ;;
+	activate) activate ;;
+	back) back "${2:-}" ;;
+	restore) restore_state; echo '{"ok":true}' ;;
+	pair) pair ;;
+	*) fail usage "unknown command: ${1:-}" ;;
+esac

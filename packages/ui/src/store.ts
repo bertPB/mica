@@ -1,4 +1,4 @@
-import type { GitHubRef, GitHubWatch } from "@mica/protocol";
+import type { GitHubLogin, GitHubRef, GitHubWatch } from "@mica/protocol";
 import {
 	type ExecutionTarget,
 	isAwaited,
@@ -92,8 +92,8 @@ import { create } from "zustand";
 import { useBrowserStore } from "./lib/browser-store.ts";
 import {
 	CommandError,
+	type ConnectionFailure,
 	type ConnectionStatus,
-	type LocalPcState,
 	MicaClient,
 } from "./lib/client.ts";
 import { type ConnectionProfile, socketUrlForServer } from "./lib/connections.ts";
@@ -118,6 +118,7 @@ import {
 	withServerQueue,
 } from "./lib/store-events.ts";
 import { useTerminalStore } from "./lib/terminal-store.ts";
+import { hasThisPc, messageOf, openThisPc, type ThisPc } from "./lib/this-pc.ts";
 import {
 	applyHistory,
 	applyLoadedToolResult,
@@ -201,10 +202,6 @@ export type ProviderAuthLoginState = {
 };
 
 export type ModelLoadState = "idle" | "loading" | "refreshing" | "ready" | "error";
-export type ConnectionFailure = {
-	kind: "authentication" | "protocol" | "network";
-	message: string;
-};
 
 /** How a connection is opened; see `MicaClient`'s options. */
 export type ConnectOptions = {
@@ -481,8 +478,11 @@ type Store = {
 	continueOnPc: (sessionId: string, host: PcHost) => Promise<void>;
 	pcHosts: PcHost[];
 	pcAccess: Record<string, PcAccess>;
-	/** What this desktop's own PC side holds. Null outside the desktop app. */
-	pcLocal: LocalPcState | null;
+	/** Null until Settings has asked, and with a server too old to say. */
+	githubLogin: GitHubLogin | null;
+	/** The PC this desktop app runs on, for the current server. Null outside the desktop app. */
+	thisPc: ThisPc | null;
+	thisPcError: string | null;
 	revokePcAccess: (sessionId: string) => Promise<void>;
 	getBranchPoints: () => Promise<BranchPoint[]>;
 	consumeRestoredDraft: () => string | null;
@@ -2584,6 +2584,9 @@ export const useStore = create<Store>((set, get) => {
 			sessions: [],
 			pcHosts: [],
 			pcAccess: {},
+			githubLogin: null,
+			thisPc: null,
+			thisPcError: null,
 			githubWatches: {},
 			sessionsError: null,
 			sessionsLoaded: false,
@@ -2845,7 +2848,9 @@ export const useStore = create<Store>((set, get) => {
 		sessions: [],
 		pcHosts: [],
 		pcAccess: {},
-		pcLocal: null,
+		githubLogin: null,
+		thisPc: null,
+		thisPcError: null,
 		continueOnPc: async (sessionId, host) => {
 			const session = get().sessions.find((candidate) => candidate.id === sessionId);
 			if (!session) return;
@@ -3063,13 +3068,16 @@ export const useStore = create<Store>((set, get) => {
 							void get()
 								.resync()
 								.catch(() => undefined);
+						if (status === "open" && hasThisPc())
+							void openThisPc(client, profile)
+								.catch((error: unknown) => ({ thisPcError: messageOf(error) }))
+								.then((opened) => {
+									if (isCurrentConnection()) set(opened);
+								});
 					},
 					onConnectionFailure: (failure) => {
 						if (!isCurrentConnection()) return;
 						set({ connectionFailure: failure, status: "closed" });
-					},
-					onPcLocalState: (pcLocal) => {
-						if (isCurrentConnection()) set({ pcLocal });
 					},
 
 					onSessionSync: (
@@ -3247,6 +3255,10 @@ export const useStore = create<Store>((set, get) => {
 						if (!isCurrentConnection()) return;
 						if (event.type === "pc.hosts.changed") {
 							set({ pcHosts: event.hosts });
+							return;
+						}
+						if (event.type === "github.login.changed") {
+							set({ githubLogin: event.login });
 							return;
 						}
 						if (event.type === "pc.access.changed") {

@@ -3,7 +3,10 @@ import type { BranchPoint, ChatMessage } from "@mica/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MessageView, messageTime, PendingMessage } from "./MessageView.tsx";
 
-test("renders the restart notice without the model note", () => {
+test.each([
+	[undefined, "Resumed after mica restarted"],
+	[{ crashed: true }, "Resumed after the agent stopped unexpectedly"],
+])("renders the restart notice without the model note", (details, marker) => {
 	const html = renderToStaticMarkup(
 		<MessageView
 			message={{
@@ -12,13 +15,14 @@ test("renders the restart notice without the model note", () => {
 				role: "custom",
 				customType: "mica:restart-resume",
 				display: true,
+				details,
 				content: [{ type: "text", text: "Private restart instructions" }],
 				timestamp: 0,
 			}}
 			tools={{}}
 		/>,
 	);
-	expect(html).toContain("Resumed after mica restarted");
+	expect(html).toContain(marker);
 	expect(html).not.toContain("Private restart instructions");
 });
 
@@ -38,6 +42,35 @@ test("renders the service notice text as the outcome", () => {
 		/>,
 	);
 	expect(html).toContain('work-row__label">Service web exited with code 7.<');
+});
+
+test.each([
+	[{ job: true, status: "passed" }, "Job finished"],
+	[{ job: true, status: "failed" }, "Job failed"],
+	[{ job: true, status: "timed_out" }, "Job timed out"],
+	[{ status: "passed" }, "Watch finished"],
+	[
+		{ job: true, status: "pending", silent: { serviceId: "j1", since: 1_000 } },
+		"Job silent for 10 minutes",
+	],
+])("a result names the job it belongs to: %j", (details, label) => {
+	const html = renderToStaticMarkup(
+		<MessageView
+			message={{
+				id: "msg:0",
+				index: 0,
+				timestamp: 606_000,
+				role: "custom",
+				customType: "mica:github-watch-completion",
+				display: true,
+				details: { watchId: "w1", label: "Layout tests", ...details },
+				content: [{ type: "text", text: "Words for the model" }],
+			}}
+			tools={{}}
+		/>,
+	);
+	expect(html).toContain(`work-row__label">${label}</span> Layout tests<`);
+	expect(html).not.toContain("Words for the model");
 });
 
 const userMessage: ChatMessage = {

@@ -578,14 +578,16 @@ export function mergeTranscript(
 			.join("\u0000");
 		const tool = message.role === "toolResult" ? message.toolCallId : "";
 		/*
-		 * A helper's notice is stamped again when it is written, so its copy on disk and
-		 * the one held live differ only in the timestamp, and keying on it drew the notice
-		 * twice. The server's live-versus-disk check forgives the same difference.
+		 * Pi stamps a custom message again when it is written, so its copy on disk and the
+		 * one held live differ only in the timestamp, and keying on it drew a notice twice.
+		 * The server's live-versus-disk check forgives the same difference. Results of jobs,
+		 * watches and threads have an id of their own, because two can say the same.
 		 */
+		const custom = message.role === "custom" ? message : undefined;
 		const helperNotice =
-			message.role === "custom" &&
-			(message.customType === SUBAGENT_NOTICE_TYPE || message.customType === SUBAGENT_CHECKIN_TYPE);
-		const when = helperNotice ? `${message.customType}` : message.timestamp;
+			custom?.customType === SUBAGENT_NOTICE_TYPE || custom?.customType === SUBAGENT_CHECKIN_TYPE;
+		const resultId = (custom?.details as { watchId?: string } | undefined)?.watchId;
+		const when = resultId ?? (helperNotice ? custom.customType : message.timestamp);
 		return `${message.role}:${when}:${tool}:${body}`;
 	};
 	const seen = new Set(live.map(identity));

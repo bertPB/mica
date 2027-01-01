@@ -489,9 +489,11 @@ export function serviceToolsFor(
 	tools.splice(1, 0, {
 		name: "start_job",
 		label: "Start job",
-		description: home
-			? `Run a long Windows PowerShell 5.1 command on ${home.target.deviceName} in the background, as the user's Windows account, and wake this session with the result when it finishes. It ends when that PC disconnects or mica closes there.`
-			: `Run a long command in the background and wake this session with the result when it finishes.${machineOf ? " With machine it is a Windows PowerShell 5.1 command on that PC, and ends when the PC disconnects." : ""}`,
+		description: `${
+			home
+				? `Run a long Windows PowerShell 5.1 command on ${home.target.deviceName} in the background, as the user's Windows account, and wake this session with the result when it finishes. It ends when that PC disconnects or mica closes there.`
+				: `Run a long command in the background and wake this session with the result when it finishes.${machineOf ? " With machine it is a Windows PowerShell 5.1 command on that PC, and ends when the PC disconnects." : ""}`
+		} A server it starts can hold its output open and keep it from ending, so stop that server or give it its own output.`,
 		parameters: {
 			type: "object",
 			required: ["name", "command"],

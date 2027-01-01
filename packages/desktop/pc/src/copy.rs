@@ -15,7 +15,7 @@ use base64::prelude::{Engine, BASE64_STANDARD};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::{is_drive_path, is_uuid, unless_cancelled, with_pc, RunControl};
+use super::{is_drive_path, is_uuid, unless_cancelled, RunControl};
 
 /// As `PC_COPY_CHUNK_BYTES` in the protocol.
 const CHUNK: usize = 256 * 1024;
@@ -94,18 +94,18 @@ pub(super) fn open(id: &str, path: &Path, size: u64, control: &RunControl) -> Re
 	if let Some(file) = copy.file.lock().unwrap().as_ref() {
 		file.set_len(size).map_err(failed)?;
 	}
-	with_pc(|pc| {
+	control.machine.with(|pc| {
 		if control.cancelled.load(Ordering::Acquire) {
 			return Err("Cancelled.".to_owned());
 		}
 		pc.copies.insert(id.to_owned(), Arc::new(copy));
 		Ok(())
-	})??;
+	})?;
 	Ok(json!({ "status": "ok", "op": "copy-open" }))
 }
 
 pub(super) fn write(id: &str, offset: u64, data: &str, control: &RunControl) -> Result<Value, String> {
-	let copy = with_pc(|pc| pc.copies.get(id).cloned())?
+	let copy = control.machine.with(|pc| pc.copies.get(id).cloned())
 		.filter(|copy| copy.session_id == control.session_id)
 		.ok_or("This copy was given up.")?;
 	let data = BASE64_STANDARD.decode(data).map_err(|_| "A part of the file arrived damaged.")?;
@@ -119,10 +119,10 @@ pub(super) fn write(id: &str, offset: u64, data: &str, control: &RunControl) -> 
 
 /// Compare what is on the disk with what was sent, then put it in the place of the target.
 pub(super) fn finish(id: &str, sha256: &str, control: &RunControl) -> Result<Value, String> {
-	let copy = with_pc(|pc| {
+	let copy = control.machine.with(|pc| {
 		let own = pc.copies.get(id).is_some_and(|copy| copy.session_id == control.session_id);
 		own.then(|| pc.copies.remove(id)).flatten()
-	})?
+	})
 	.ok_or("This copy was given up.")?;
 	let shown = copy.path.display();
 	let failed = |error: std::io::Error| format!("Cannot write {shown}: {error}");
@@ -161,7 +161,7 @@ mod tests {
 
 	#[test]
 	fn only_a_whole_copy_replaces_the_file_and_nothing_stays_beside_it() {
-		crate::init_offered();
+		let machine = crate::Machine::new(crate::Settings::default());
 		// On other systems this is a plain name in the working directory.
 		let folder = if cfg!(windows) {
 			std::env::temp_dir().display().to_string()
@@ -171,6 +171,7 @@ mod tests {
 		let path = PathBuf::from(format!(r"{folder}\mica-copy-test-{}.bin", std::process::id()));
 		let id = "00000000-0000-4000-8000-000000000001";
 		let control = |session: &str| RunControl {
+			machine: machine.clone(),
 			session_id: session.into(),
 			cancelled: AtomicBool::new(false),
 			short: true,
@@ -190,7 +191,7 @@ mod tests {
 
 		open(id, &path, 11, &own).unwrap();
 		assert!(partial.exists());
-		crate::cancel(id).unwrap();
+		machine.cancel(id);
 		assert!(!partial.exists());
 		assert_eq!(std::fs::read(&path).unwrap(), b"old");
 

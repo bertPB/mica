@@ -1,5 +1,8 @@
 export class TabBlockedError extends Error {}
 
+export const openPage = (url: string): void =>
+	void openInBrowser(async () => url).catch(() => undefined);
+
 /** Open an address that has to be asked for first, in a tab that knows nothing of this page. */
 export async function openInBrowser(address: () => Promise<string | undefined>): Promise<void> {
 	const openExternal = (globalThis as { __micaOpenExternal?: (url: string) => Promise<unknown> })

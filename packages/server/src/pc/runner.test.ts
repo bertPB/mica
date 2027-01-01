@@ -14,10 +14,12 @@ import {
 	test,
 } from "bun:test";
 import {
+	copyFile,
 	mkdir,
 	mkdtemp,
 	readdir,
 	readFile,
+	rename,
 	rm,
 	symlink,
 	truncate,
@@ -30,6 +32,7 @@ import type {
 	ClientCommand,
 	DeviceListResult,
 	ExecutionTarget,
+	PairingCodeResult,
 	PcHostsResult,
 	Project,
 	ServiceInfo,
@@ -189,9 +192,10 @@ async function setup() {
 		if (!paired.ok) throw new Error(paired.code);
 		return paired.credential;
 	});
-	/** Sends one command as the user's browser. */
-	const send = async (payload: ClientCommand) => {
-		const ws = new WebSocket(`${url.replace("http", "ws")}/ws`);
+	const sendFrom = async (payload: ClientCommand, headers?: Record<string, string>) => {
+		const ws = new WebSocket(`${url.replace("http", "ws")}/ws`, {
+			headers,
+		} as unknown as string[]);
 		const { promise, resolve, reject } = Promise.withResolvers<unknown>();
 		ws.onerror = () => reject(new Error("no server"));
 		ws.onmessage = ({ data }) => {
@@ -204,13 +208,17 @@ async function setup() {
 		};
 		return promise.finally(() => ws.close());
 	};
+	/** Sends one command as the user's browser. */
+	const send = (payload: ClientCommand) => sendFrom(payload);
+	const asApp = (payload: ClientCommand) => sendFrom(payload, { origin: "http://tauri.localhost" });
 	const pcs = () => send({ command: "listPcHosts" }) as Promise<PcHostsResult>;
 
 	/** A PC whose program keeps its state in `home` and has its files in `drive`. */
 	const machine = (name: string, home: string, drive: string) => {
-		const spawn = (args: string[]) =>
+		const spawn = (args: string[], input = "") =>
 			Bun.spawn([program, ...args], {
 				cwd: drive,
+				stdin: new TextEncoder().encode(input),
 				env: {
 					LOCALAPPDATA: home,
 					ProgramFiles: join(home, "programs"),
@@ -223,8 +231,7 @@ async function setup() {
 				stderr: "pipe",
 			});
 		/** Runs a command to its end, as a script does. */
-		const cli = async (...args: string[]) => {
-			const child = spawn(args);
+		const finished = async (child: ReturnType<typeof spawn>) => {
 			const [out, err, code] = await Promise.all([
 				new Response(child.stdout).text(),
 				new Response(child.stderr).text(),
@@ -232,6 +239,10 @@ async function setup() {
 			]);
 			return { out, err, code };
 		};
+		const cli = (...args: string[]) => finished(spawn(args));
+		/** One request of the desktop app's page. */
+		const app = async (request: { op: string; server: string; [field: string]: unknown }) =>
+			JSON.parse((await finished(spawn(["app"], JSON.stringify(request)))).out);
 		/** Starts `run`, and collects what it prints. */
 		const run = () => {
 			const child = spawn(["run"]);
@@ -256,7 +267,7 @@ async function setup() {
 			const link = `mica://pair?code=${code}&server=${encodeURIComponent(url)}&name=NAS`;
 			return cli("pair", link, "--name", name);
 		};
-		return { cli, run, pair, drive };
+		return { cli, app, run, pair, drive };
 	};
 	/** Attaches a session that works on `target`, or on the server in `cwd`. */
 	const attachSession = async (
@@ -308,6 +319,7 @@ async function setup() {
 		projectsDir: join(agentDir, "mica", "projects"),
 		withAuth,
 		send,
+		asApp,
 		pcs,
 		machine,
 		...machine("Build VM", root, drive),
@@ -317,6 +329,10 @@ async function setup() {
 		...tools,
 	};
 }
+
+/** As the runner keeps them, which is not encrypted here. */
+const savedServers = async (root: string) =>
+	JSON.parse(await readFile(join(root, "mica-runner", "servers.bin"), "utf8")).servers;
 
 /** A project on the server and two PCs, with a thread whose home is DESK and one on the server. */
 async function setupProject() {
@@ -613,7 +629,7 @@ describe.skipIf(!linux)("mica-runner", () => {
 	test("pairing saves this machine, and a bad code or no server says why", async () => {
 		const { cli, pair, url, root, withAuth } = await setup();
 		expect(await cli("status")).toEqual({
-			out: "Paired: no\nConfirmation: ask\nRunning: no\nConnected: no\n",
+			out: "Paired: no\nRunning: no\n",
 			err: "",
 			code: 1,
 		});
@@ -628,19 +644,43 @@ describe.skipIf(!linux)("mica-runner", () => {
 		expect(await pair()).toMatchObject({ code: 0, out: `Paired with ${url} as Build VM.\n` });
 		const status = await cli("status");
 		expect(status).toMatchObject({
-			out: `Paired: yes\nServer: ${url}\nDevice: Build VM\nConfirmation: ask\nRunning: no\nConnected: no\n`,
+			out: `Paired: yes\nRunning: no\n\nServer: ${url}\nDevice: Build VM\nAllowed: yes\nConfirmation: ask\nConnected: no\n`,
 			code: 1,
 		});
-		const { credential } = JSON.parse(
-			await readFile(join(root, "mica-runner", "pairing.bin"), "utf8"),
+		expect(await savedServers(root)).toMatchObject([
+			{ credential: expect.stringMatching(/^pch_/u), always: false },
+		]);
+		expect(await cli("unpair")).toMatchObject({ code: 0 });
+		expect(await savedServers(root)).toEqual([]);
+	});
+
+	test("a pairing from before `servers.bin` keeps its access without asking", async () => {
+		const { pair, run, attach, start, root, url } = await setup();
+		await pair();
+		const folder = join(root, "mica-runner");
+		const [{ credential }] = (await savedServers(root)) as [{ credential: string }];
+		await rm(join(folder, "servers.bin"));
+		await writeFile(
+			join(folder, "pairing.bin"),
+			JSON.stringify({ server: url, device: "Build VM", credential }),
 		);
-		expect(credential).toStartWith("pch_");
+		await writeFile(join(folder, "confirmation"), "always");
+		const runner = run();
+		await attach();
+		expect(await start("powershell", { command: "echo" }).result()).toMatchObject({
+			isError: false,
+		});
+		expect(runner.printed).toContain("approved without asking");
+		expect(await readdir(folder)).toContain("pairing.bin");
 	});
 
 	test("always: approves at once, runs, streams, changes files and stops what is cancelled", async () => {
-		const { pair, cli, run, attach, start, send, access, drive } = await setup();
+		const { pair, cli, run, attach, start, send, access, drive, url } = await setup();
 		await pair();
-		expect(await cli("allow", "always")).toMatchObject({ code: 0, out: "Confirmation: always\n" });
+		expect(await cli("allow", "always")).toMatchObject({
+			code: 0,
+			out: `Confirmation for ${url}: always\n`,
+		});
 		const runner = run();
 		expect(await attach()).toMatchObject({
 			name: "Build VM",
@@ -720,9 +760,7 @@ describe.skipIf(!linux)("mica-runner", () => {
 		const { pair, cli, run, attach, start, root, url, withAuth } = await setup();
 		await pair();
 		await cli("allow", "always");
-		const { credential } = JSON.parse(
-			await readFile(join(root, "mica-runner", "pairing.bin"), "utf8"),
-		);
+		const [{ credential }] = (await savedServers(root)) as [{ credential: string }];
 		const status = async () =>
 			(await fetch(`${url}/api/sessions`, { headers: { Authorization: `Bearer ${credential}` } }))
 				.status;
@@ -750,7 +788,7 @@ describe.skipIf(!linux)("mica-runner", () => {
 		const runner = run();
 		const connected = async () => (await cli("status")).code === 0;
 		await until(connected);
-		expect((await cli("status")).out).toEndWith("Running: yes\nConnected: yes\n");
+		expect((await cli("status")).out).toMatch(/Running: yes\n.*Connected: yes\n$/su);
 
 		const before = runner.printed;
 		expect(await cli("run")).toEqual({
@@ -763,13 +801,13 @@ describe.skipIf(!linux)("mica-runner", () => {
 
 		await close();
 		await until(async () => !(await connected()));
-		expect((await cli("status")).out).toEndWith("Running: yes\nConnected: no\n");
+		expect((await cli("status")).out).toMatch(/Running: yes\n.*Connected: no\n$/su);
 		await open(port);
 		await until(connected);
 
 		await runner.stop();
 		expect(await cli("status")).toMatchObject({
-			out: expect.stringContaining("Running: no\nConnected: no\n"),
+			out: expect.stringMatching(/Running: no\n.*Connected: no\n$/su),
 			code: 1,
 		});
 	});
@@ -846,13 +884,13 @@ esac
 		expect(await start("powershell", { command: "echo" }).result()).toMatchObject({
 			isError: false,
 		});
-		expect(runner.printed).toContain('dialog: owner 0, "Please allow this", project false');
+		expect(runner.printed).toContain('dialog: "Please allow this", project false');
 
 		await send({ command: "revokePcAccess", sessionId: SESSION });
 		await send({ command: "renameSession", sessionId: SESSION, title: "Something else" });
 		await send({ command: "prompt", sessionId: SESSION, text: "again" });
 		const refused = start("powershell", { command: "echo" });
-		await until(() => runner.printed.includes('dialog: owner 0, "Something else"'));
+		await until(() => runner.printed.includes('dialog: "Something else"'));
 		expect(await access()).toBe("waiting");
 		await send({ command: "revokePcAccess", sessionId: SESSION });
 		expect(await refused.result()).toMatchObject({ isError: true });
@@ -871,7 +909,7 @@ esac
 		expect(await waiting.result()).toMatchObject({ isError: true });
 		await until(async () => (await access()) === "none");
 		void start("powershell", { command: "echo" });
-		await until(() => runner.printed.includes("dialog: owner 0"));
+		await until(() => runner.printed.includes("dialog: "));
 	});
 
 	test("a removed device stops trying until it is paired again", async () => {
@@ -893,5 +931,184 @@ esac
 		const log = await readFile(join(root, "mica-runner", "runner.log"), "utf8");
 		expect(log).toContain("Connected to");
 		expect(log).not.toContain("pch_");
+	});
+});
+
+/** What a desktop app does, with the copy of the program that its installer brought. */
+describe.skipIf(!linux)("mica-runner set up by the desktop app", () => {
+	const setupApp = async () => {
+		const opened = await setup();
+		const { root, url, cli, send, app } = opened;
+		cleanup.push(() => cli("uninstall"));
+		const turnOn = async () => {
+			const { code } = (await send({ command: "createRunnerPairingCode" })) as PairingCodeResult;
+			return app({ op: "pair", server: url, code, name: "Desktop" });
+		};
+		const { currentDeviceId } = (await send({ command: "listDevices" })) as DeviceListResult;
+		const appId = currentDeviceId ?? "";
+		const target: ExecutionTarget = {
+			kind: "pc",
+			deviceId: appId,
+			deviceName: "Browser",
+			cwd: "C:\\src",
+		};
+		const placed = join(root, "Programs", "mica-runner", "mica-runner");
+		const log = () => readFile(join(root, "mica-runner", "runner.log"), "utf8");
+		return { ...opened, turnOn, appId, target, placed, log };
+	};
+
+	test("a project that refers to the app goes on, and the PC is there once", async () => {
+		const { turnOn, appId, target, send, pcs, attachSession, start, app, url, root } =
+			await setupApp();
+		await attachSession(SESSION, "Fix it", { target });
+		const repo = join(root, "repo");
+		await mkdir(repo);
+		Bun.spawnSync(["git", "-C", repo, "init", "-q"]);
+		const { project } = (await send({
+			command: "createProject",
+			name: "Please allow",
+			instructions: "",
+			repositories: [repo],
+		})) as { project: Project };
+		await send({ command: "setSessionProject", sessionId: SESSION, projectId: project.id });
+
+		expect(await turnOn()).toMatchObject({ allowed: true, running: true });
+		await until(async () => (await app({ op: "state", server: url })).connected);
+		expect(await app({ op: "state", server: url })).toMatchObject({ deviceId: appId });
+		expect((await pcs()).hosts).toMatchObject([{ deviceId: appId, name: "Browser" }]);
+		expect(await start("powershell", { command: "echo" }).result()).toMatchObject({
+			isError: false,
+			output: expect.stringContaining("C:\\src> echo"),
+		});
+		const { devices } = (await send({ command: "listDevices" })) as DeviceListResult;
+		expect(devices.map(({ id }) => id)).toEqual([appId]);
+
+		// Again, as after a lost pairing: still the same one PC.
+		expect(await turnOn()).toMatchObject({ allowed: true });
+		await until(async () => (await pcs()).hosts.length === 1);
+		expect(await savedServers(root)).toMatchObject([{ server: url, always: false }]);
+	});
+
+	test("turning it off ends what runs and the program, and turning it on needs no code", async () => {
+		const { turnOn, target, attachSession, start, app, url, pcs, log } = await setupApp();
+		await turnOn();
+		await until(async () => (await pcs()).hosts.length === 1);
+		await attachSession(SESSION, "Please allow", { target });
+		const waiting = start("powershell", { command: "wait" });
+		await waiting.started();
+		expect(await app({ op: "allow", server: url, allowed: false })).toMatchObject({
+			paired: true,
+			allowed: false,
+		});
+		expect(await waiting.result()).toMatchObject({ isError: true });
+		await until(async () => !(await app({ op: "start", server: url })).running);
+		expect((await pcs()).hosts).toEqual([]);
+
+		expect(await app({ op: "allow", server: url, allowed: true })).toMatchObject({ running: true });
+		await until(async () => (await pcs()).hosts.length === 1);
+		expect(await log()).not.toContain("without asking");
+
+		// On again while the program is on its way out.
+		for (let again = 0; again < 5; again++) {
+			await app({ op: "allow", server: url, allowed: false });
+			await app({ op: "allow", server: url, allowed: true });
+			await until(async () => (await app({ op: "state", server: url })).connected);
+		}
+	});
+
+	test("folders reach the server without ending what runs", async () => {
+		const { turnOn, target, attachSession, start, app, url, pcs } = await setupApp();
+		await turnOn();
+		await until(async () => (await pcs()).hosts.length === 1);
+		await attachSession(SESSION, "Please allow", { target });
+		const waiting = start("powershell", { command: "wait" });
+		await waiting.started();
+		const settings = { home: "C:\\Users\\vm", roots: ["D:\\src"] };
+		expect(await app({ op: "folders", server: url, settings })).toMatchObject({ settings });
+		await until(async () => (await pcs()).hosts[0]?.roots[0] === "D:\\src");
+		await app({ op: "allow", server: url, allowed: false });
+		expect((await waiting.result()).output).toContain("disconnected");
+		expect(
+			await app({ op: "folders", server: url, settings: { ...settings, roots: ["\\\\x\\y"] } }),
+		).toEqual({ error: "Invalid folder" });
+	});
+
+	test("two servers share the program and nothing else", async () => {
+		const first = await setupApp();
+		const second = await setup();
+		await first.turnOn();
+		const { code } = (await second.send({
+			command: "createRunnerPairingCode",
+		})) as PairingCodeResult;
+		await first.app({ op: "pair", server: second.url, code, name: "Desktop" });
+		await until(async () => (await first.pcs()).hosts.length && (await second.pcs()).hosts.length);
+		await first.attachSession(SESSION, "Please allow", { target: first.target });
+		await second.attach("Please allow");
+		const kept = first.start("powershell", { command: "wait" });
+		const ended = second.start("powershell", { command: "wait" });
+		await Promise.all([kept.started(), ended.started()]);
+		await first.app({ op: "allow", server: second.url, allowed: false });
+		expect(await ended.result()).toMatchObject({ isError: true });
+		expect(await first.access()).toBe("granted");
+		expect(await first.start("powershell", { command: "echo" }).result()).toMatchObject({
+			isError: false,
+		});
+		await first.send({ command: "abort", sessionId: SESSION });
+		expect(await kept.result()).toMatchObject({ isError: true });
+	});
+
+	test("a newer file takes over once nothing runs, and a command is not cut off", async () => {
+		const { turnOn, target, attachSession, start, send, pcs, placed, log } = await setupApp();
+		await turnOn();
+		await until(async () => (await pcs()).hosts.length === 1);
+		await attachSession(SESSION, "Please allow", { target });
+		const waiting = start("powershell", { command: "wait" });
+		await waiting.started();
+		await copyFile(placed, `${placed}.new`);
+		await rename(placed, `${placed}.old`);
+		await rename(`${placed}.new`, placed);
+		await Bun.sleep(2_000);
+		expect(await start("powershell", { command: "echo" }).result()).toMatchObject({
+			isError: false,
+		});
+		expect(await log()).not.toContain("Starting the new version");
+		await send({ command: "abort", sessionId: SESSION });
+		await waiting.result();
+		await until(async () => (await log()).includes("Starting the new version"));
+		await until(async () => (await log()).split("Connected to").length === 3);
+		await until(async () => (await pcs()).hosts.length === 1);
+	});
+
+	test("uninstalling ends and removes it, but not one that was there before", async () => {
+		const { turnOn, pcs, cli, root, placed, app, url } = await setupApp();
+		await turnOn();
+		await until(async () => (await pcs()).hosts.length === 1);
+		expect(await cli("uninstall")).toMatchObject({ code: 0 });
+		await until(async () => (await pcs()).hosts.length === 0);
+		expect(await readdir(join(root, "Programs"))).toEqual([]);
+		expect(await savedServers(root)).toHaveLength(1);
+
+		await mkdir(join(root, "Programs", "mica-runner"), { recursive: true });
+		await copyFile(program, placed);
+		expect(await app({ op: "start", server: url })).toMatchObject({ running: true });
+		await cli("uninstall");
+		expect(await app({ op: "state", server: url })).toMatchObject({ running: true });
+		await app({ op: "allow", server: url, allowed: false });
+	});
+
+	test("an app from before keeps off while the runner is there, and is taken without it", async () => {
+		const { turnOn, pcs, app, url, appId, asApp } = await setupApp();
+		const register: ClientCommand = {
+			command: "registerPcHost",
+			account: "VM\\u",
+			settings: { allowed: true, home: "C:\\old", roots: [] },
+			grants: [],
+		};
+		await turnOn();
+		await until(async () => (await pcs()).hosts.length === 1);
+		await expect(asApp(register)).rejects.toThrow("already offers");
+		expect((await pcs()).hosts).toMatchObject([{ home: "C:\\Users\\vm" }]);
+		await app({ op: "allow", server: url, allowed: false });
+		expect(await asApp(register)).toMatchObject({ deviceId: appId });
 	});
 });

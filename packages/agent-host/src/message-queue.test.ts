@@ -6,7 +6,7 @@
  * host with a scripted model that holds each answer until the test lets it go.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -62,7 +62,7 @@ async function until<T>(read: () => T | undefined | false, label: string): Promi
 	throw new Error(`timed out waiting for ${label}`);
 }
 
-async function scene(extension?: InlineExtension) {
+async function scene(extension?: InlineExtension, sessionPath?: string) {
 	standaloneAdmission();
 	const cwd = mkdtempSync(join(tmpdir(), "message-queue-"));
 	const modelRuntime = await ModelRuntime.create({
@@ -141,6 +141,7 @@ async function scene(extension?: InlineExtension) {
 	const opened = await send({
 		type: "session.open",
 		cwd,
+		...(sessionPath ? { sessionPath } : {}),
 		model: { provider: "faux", modelId: "faux-1" },
 		tools: [],
 		hostTools: [{ name: "gate", description: "Gate", parameters: { type: "object" } }],
@@ -186,9 +187,204 @@ async function scene(extension?: InlineExtension) {
 				.trimEnd()
 				.split("\n")
 				.map((line) => JSON.parse(line)),
+		queueDir: join(path.replace(/\.jsonl$/, ""), "queue"),
+		/** What a host that is killed right now leaves for the next one. */
+		killed: () => {
+			const dir = mkdtempSync(join(tmpdir(), "message-queue-killed-"));
+			cleanups.push(() => rm(dir, { recursive: true, force: true }));
+			const copy = join(dir, "session.jsonl");
+			cpSync(path, copy);
+			const queue = join(path.replace(/\.jsonl$/, ""), "queue");
+			if (existsSync(queue)) cpSync(queue, join(dir, "session", "queue"), { recursive: true });
+			return copy;
+		},
+		resume: (options: { turnNote?: string; continueQueue?: boolean }) =>
+			send({ type: "session.resumeInterrupted", ...options }),
 	};
 }
 type Scene = Awaited<ReturnType<typeof scene>>;
+
+describe("a new host", () => {
+	const note = "your turn was cut off";
+
+	test("goes on with what waited, in order, with its mode and image", async () => {
+		const first = await scene();
+		first.start();
+		(await first.request(0)).callTool();
+		await until(() => first.calls.length, "the tool call");
+		await first.followUp("last", "last", [IMAGE]);
+		await first.steer("one");
+		await first.steer("two", "two", [IMAGE]);
+		await first.steer("gone");
+		await first.remove("gone");
+
+		const next = await scene(undefined, first.killed());
+		expect(next.queued()).toEqual(first.queued());
+		expect(await next.idle()).toBe(true);
+		expect(next.requests).toHaveLength(0);
+
+		expect(await next.resume({ turnNote: note, continueQueue: true })).toMatchObject({
+			state: "resumed",
+		});
+		const order = [note, "one", "two", "last"];
+		for (const index of [0, 1, 2]) {
+			const request = await next.request(index);
+			expect(request.asked.filter((text) => order.includes(text))).toEqual(
+				order.slice(0, index + 2),
+			);
+			request.answer();
+		}
+		expect(next.requests[2]?.images).toBe(2);
+		expect(await next.idle()).toBe(true);
+		expect(next.requests).toHaveLength(3);
+		expect(next.waiting()).toEqual([]);
+		expect(existsSync(next.queueDir)).toBe(false);
+	});
+
+	test("sends nothing twice when the old one died before it had cleaned up", async () => {
+		const first = await scene();
+		first.start();
+		await first.request(0);
+		await first.steer("taken");
+		await first.followUp("waits");
+		const index = readFileSync(join(first.queueDir, "queue.json"), "utf8");
+		first.requests[0]?.callTool();
+		await until(() => first.calls.length, "the tool call");
+		first.finishTool();
+		await first.request(1);
+		const path = first.killed();
+		writeFileSync(join(path.replace(/\.jsonl$/, ""), "queue", "queue.json"), index);
+
+		const next = await scene(undefined, path);
+		expect(next.waiting()).toEqual(["waits"]);
+		await next.resume({ turnNote: note, continueQueue: true });
+		(await next.request(0)).answer();
+		const request = await next.request(1);
+		expect(request.asked.filter((text) => text === "taken")).toHaveLength(1);
+		expect(request.asked.at(-1)).toBe("waits");
+	});
+
+	test("keeps a message the old one had taken but not written down", async () => {
+		const taken = Promise.withResolvers<void>();
+		const first = await scene({
+			name: "slow-message-end",
+			factory(pi) {
+				pi.on("message_end", async ({ message }) => {
+					if (!JSON.stringify(message).includes("next")) return;
+					taken.resolve();
+					await Bun.sleep(300);
+				});
+			},
+		});
+		first.start();
+		await first.request(0);
+		await first.steer("next");
+		first.requests[0]?.answer();
+		await taken.promise;
+		await first.followUp("after");
+		expect(first.waiting()).toEqual(["after"]);
+
+		const next = await scene(undefined, first.killed());
+		expect(next.waiting()).toEqual(["next", "after"]);
+	});
+
+	test("starts with what waited when the turn itself had ended", async () => {
+		const first = await scene();
+		first.start();
+		await first.request(0);
+		await first.followUp("next");
+		const queue = first.killed();
+		await first.remove("next");
+		first.requests[0]?.answer();
+		await first.idle();
+		const path = first.killed();
+		cpSync(queue.replace(/\.jsonl$/, ""), path.replace(/\.jsonl$/, ""), { recursive: true });
+
+		const next = await scene(undefined, path);
+		expect(await next.resume({ turnNote: note })).toMatchObject({ state: "finished" });
+		expect(await next.resume({ turnNote: note, continueQueue: true })).toMatchObject({
+			state: "resumed",
+		});
+		const request = await next.request(0);
+		expect(request.asked).toEqual(["next"]);
+		request.answer();
+		expect(await next.idle()).toBe(true);
+		expect(next.requests).toHaveLength(1);
+	});
+
+	test("leaves what the user stopped, until they write again", async () => {
+		const first = await scene();
+		first.start();
+		await first.request(0);
+		await first.followUp("one");
+		await first.followUp("two");
+		await first.stopAll();
+
+		const next = await scene(undefined, first.killed());
+		expect(next.waiting()).toEqual(["one", "two"]);
+		await next.resume({ turnNote: note });
+		(await next.request(0)).answer();
+		expect(await next.idle()).toBe(true);
+		expect(next.requests).toHaveLength(1);
+		expect(next.waiting()).toEqual(["one", "two"]);
+		await next.remove("one");
+
+		const last = await scene(undefined, next.killed());
+		expect(last.waiting()).toEqual(["two"]);
+		last.start();
+		(await last.request(0)).answer();
+		expect((await last.request(1)).asked.at(-1)).toBe("two");
+	});
+
+	test("goes on after a turn that something else had started first", async () => {
+		const first = await scene();
+		first.start();
+		await first.request(0);
+		await first.followUp("next");
+
+		const next = await scene(undefined, first.killed());
+		await deliver(next);
+		await next.request(0);
+		expect(await next.resume({ turnNote: note, continueQueue: true })).toMatchObject({
+			state: "running",
+		});
+		next.requests[0]?.answer();
+		expect((await next.request(1)).asked.at(-1)).toBe("next");
+	});
+
+	test("moves a queue it cannot read aside instead of replacing it", async () => {
+		const first = await scene();
+		first.start();
+		await first.request(0);
+		await first.followUp("old");
+		const path = first.killed();
+		writeFileSync(join(path.replace(/\.jsonl$/, ""), "queue", "queue.json"), "{");
+
+		const next = await scene(undefined, path);
+		next.start();
+		await next.request(0);
+		await next.followUp("new");
+		expect(next.waiting()).toEqual(["new"]);
+		const kept = readdirSync(path.replace(/\.jsonl$/, "")).filter((name) =>
+			name.startsWith("queue-unreadable-"),
+		);
+		expect(kept).toHaveLength(1);
+	});
+
+	test("writes a shared image once and drops it with its last message", async () => {
+		const s = await scene();
+		s.start();
+		await s.request(0);
+		await s.followUp("one", "one", [IMAGE]);
+		await s.followUp("two", "two", [IMAGE]);
+		await s.followUp("three");
+		expect(readdirSync(s.queueDir)).toHaveLength(2);
+		await s.remove("one");
+		expect(readdirSync(s.queueDir)).toHaveLength(2);
+		await s.remove("two");
+		expect(readdirSync(s.queueDir)).toEqual(["queue.json"]);
+	});
+});
 
 const watch: GitHubWatch = {
 	id: "job-1",

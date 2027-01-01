@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { GitHubWatch, ServiceInfo } from "@mica/protocol";
@@ -17,13 +17,15 @@ afterEach(async () => {
 	await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-async function jobFixture() {
+async function jobFixture({ clock = Date.now, intervalMs = 10_000 } = {}) {
 	const root = await mkdtemp(join(tmpdir(), "mica-job-"));
 	roots.push(root);
 	const delivered: GitHubWatch[] = [];
 	const notices: string[] = [];
+	const host = { answer: "settled" as "settled" | "deferred" };
 	const manager = new ServiceManager({
 		stateDir: root,
+		clock,
 		portSweepMs: 0,
 		onJobFinished: (id) => watches.pollJobSoon(id),
 		noticeOwner: (_, text) => {
@@ -33,7 +35,7 @@ async function jobFixture() {
 	managers.push(manager);
 	const watches = new GitHubWatches({
 		path: join(root, "watches.json"),
-		intervalMs: 10_000,
+		intervalMs,
 		poll: async (target) => {
 			if (target.kind !== "job") throw new Error("expected job");
 			return manager.pollJob(target.serviceId);
@@ -41,8 +43,8 @@ async function jobFixture() {
 		changed: () => {},
 		deliver: async (sessionId, watch) => {
 			if (sessionId !== "owner") throw new Error("wrong recipient");
-			delivered.push(watch);
-			return "settled";
+			if (host.answer === "settled") delivered.push(watch);
+			return host.answer;
 		},
 	});
 	watchStores.push(watches);
@@ -70,8 +72,122 @@ async function jobFixture() {
 		if (!watch) throw new Error("missing delivery");
 		return watch;
 	};
-	return { manager, watches, delivered, notices, run, start, delivery };
+	return { root, host, manager, watches, delivered, notices, run, start, delivery };
 }
+
+async function until(check: () => boolean | Promise<boolean>) {
+	for (let i = 0; i < 400 && !(await check()); i++) await Bun.sleep(5);
+	expect(await check()).toBe(true);
+}
+
+/** A job that prints what it is told to, and ends when it is told to, under a clock the test sets. */
+async function quietJob() {
+	const clock = { now: 0 };
+	const fixture = await jobFixture({ clock: () => clock.now, intervalMs: 5 });
+	const job = await fixture.start(
+		"until [ -e end ]; do [ -e say ] && cat say && rm say; sleep 0.01; done",
+	);
+	await until(() => fixture.manager.get(job.id)?.status === "running");
+	return {
+		...fixture,
+		id: job.id,
+		say: async (text: string) => {
+			await Bun.write(join(fixture.root, "next"), `${text}\n`);
+			await rename(join(fixture.root, "next"), join(fixture.root, "say"));
+			await until(() => fixture.manager.get(job.id)?.output.endsWith(`${text}\n`) === true);
+		},
+		end: () => Bun.write(join(fixture.root, "end"), ""),
+		/** Let minutes pass, and give the watch time to notice. */
+		pass: async (minutes: number) => {
+			clock.now += minutes * 60_000;
+			await Bun.sleep(60);
+		},
+		/** What waits to be sent, which no list shows. */
+		waiting: async () =>
+			(await Bun.file(join(fixture.root, "watches.json")).json()).filter(
+				({ target }: { target: { kind: string } }) => target.kind === "silence",
+			).length,
+	};
+}
+
+test("a silent job wakes its session once, a last time after an hour, and its result still follows", async () => {
+	const { id, delivered, watches, say, pass, end } = await quietJob();
+	await pass(9);
+	await say("step 1");
+	await pass(9);
+	expect(delivered).toEqual([]);
+	await pass(1);
+	await until(() => delivered.length > 0);
+	expect(delivered).toMatchObject([
+		{
+			job: true,
+			label: "test",
+			status: "pending",
+			silent: { serviceId: id, since: 9 * 60_000 },
+			detail: "step 1",
+		},
+	]);
+	expect(delivered[0]?.id).not.toBe(id);
+	expect(await watches.list("owner")).toMatchObject([{ id, status: "pending" }]);
+
+	await pass(30);
+	await say("step 2");
+	await pass(59);
+	expect(delivered).toHaveLength(1);
+	await pass(1);
+	await until(() => delivered.length === 2);
+	expect(delivered[1]).toMatchObject({ silent: { since: 49 * 60_000 }, detail: "step 1\nstep 2" });
+	await say("step 3");
+	await pass(600);
+	expect(delivered).toHaveLength(2);
+
+	await end();
+	await until(() => delivered.length === 3);
+	expect(delivered[2]).toMatchObject({ id, status: "passed" });
+	expect(delivered[2]).not.toHaveProperty("silent");
+});
+
+test.each(["ends", "is stopped", "is given up", "prints again"])(
+	"nothing is said about silence when the job %s before the session could be told",
+	async (what) => {
+		const { id, host, manager, watches, delivered, waiting, say, pass, end } = await quietJob();
+		host.answer = "deferred";
+		await pass(10);
+		await until(async () => (await waiting()) === 1);
+		if (what === "ends") await end();
+		else if (what === "is stopped") await manager.stop(id, { by: "user" });
+		else if (what === "is given up") await watches.cancel("owner", id, { endingJob: true });
+		else await say("still here");
+		await until(async () => (await waiting()) === 0);
+		host.answer = "settled";
+		await pass(1);
+		const expected = what === "ends" ? ["passed"] : what === "is stopped" ? ["stopped"] : [];
+		await until(() => delivered.length === expected.length);
+		expect(delivered.map(({ status }) => status as string)).toEqual(expected);
+		if (what !== "prints again") return;
+		await pass(10);
+		await until(() => delivered.length > 0);
+		expect(delivered).toMatchObject([{ silent: { serviceId: id }, detail: "still here" }]);
+	},
+);
+
+test("a service may be silent", async () => {
+	const clock = { now: 0 };
+	const { manager, delivered, root, notices } = await jobFixture({
+		clock: () => clock.now,
+		intervalMs: 5,
+	});
+	await manager.start({
+		sessionId: "owner",
+		boundCwd: root,
+		cwd: root,
+		name: "web",
+		command: "exec sleep 60",
+	});
+	clock.now += 24 * 60 * 60_000;
+	await Bun.sleep(60);
+	expect([delivered, notices]).toEqual([[], []]);
+});
 
 test.each([0, 1])("delivers a finished job with exit code %s", async (exitCode) => {
 	const { manager, start, delivery, notices } = await jobFixture();

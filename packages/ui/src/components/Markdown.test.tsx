@@ -33,6 +33,15 @@ describe("Markdown math", () => {
 		}
 	});
 
+	test("renders math with the class names of the stylesheet the app loads", async () => {
+		const html = renderToStaticMarkup(<Markdown text="$x^2$" />);
+		const sizing = /class="([\w-]*sizing) reset-size6 size3/.exec(html)?.[1];
+		const css = await Bun.file(Bun.resolveSync("katex/dist/katex.min.css", import.meta.dir)).text();
+
+		expect(sizing).toBeDefined();
+		expect(css).toContain(`.${sizing}.reset-size6.size3`);
+	});
+
 	test("does not render math inside a fenced code block", () => {
 		const html = renderToStaticMarkup(<Markdown text={"```\n\\[x^2\\]\n```"} />);
 

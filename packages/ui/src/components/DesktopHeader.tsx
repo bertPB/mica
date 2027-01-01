@@ -1,5 +1,6 @@
 import { BrandMark } from "./BrandMark.tsx";
 import { ConnectionMenu } from "./ConnectionMenu.tsx";
+import { UpdateOffer } from "./MicaUpdate.tsx";
 import { Button } from "./ui/button.tsx";
 
 export type DesktopPlatform = "windows" | "macos";
@@ -24,7 +25,8 @@ export function isDesktopShell(): boolean {
 
 type Props = {
 	status?: string;
-	connectionName?: string;
+	/** Left out while there is nothing to be connected to. */
+	connectionName?: string | undefined;
 	onManageConnections?: () => void;
 	onManageDevices?: () => void;
 	/** The sessions and projects agents may work on this PC for now, while it holds any grant. */
@@ -33,7 +35,7 @@ type Props = {
 
 export function DesktopHeader({
 	status = "closed",
-	connectionName = "No connection",
+	connectionName,
 	onManageConnections,
 	onManageDevices,
 	pcWork,
@@ -47,12 +49,14 @@ export function DesktopHeader({
 				<BrandMark />
 				<span className="desktop-header__brand-name">mica</span>
 			</div>
-			<ConnectionMenu
-				name={connectionName}
-				status={status}
-				onManageConnections={onManageConnections}
-				onManageDevices={onManageDevices}
-			/>
+			{connectionName ? (
+				<ConnectionMenu
+					name={connectionName}
+					status={status}
+					onManageConnections={onManageConnections}
+					onManageDevices={onManageDevices}
+				/>
+			) : null}
 			{pcWork ? (
 				<div className="desktop-header__pc-work" data-tauri-drag-region>
 					<span className="status-dot status-dot--ambient" aria-hidden="true" />
@@ -65,6 +69,7 @@ export function DesktopHeader({
 					</Button>
 				</div>
 			) : null}
+			<UpdateOffer />
 			<div className="desktop-header__drag-space" data-tauri-drag-region />
 		</header>
 	);

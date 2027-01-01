@@ -7,7 +7,9 @@
   "scripts": {
     "dev": "bunx @tauri-apps/cli@2.11.4 dev",
     "build": "bunx @tauri-apps/cli@2.11.4 build",
-    "build:runner": "cd runner && cargo build --release",
+    "bundle": "bunx @tauri-apps/cli@2.11.4 bundle",
+    "build:runner": "cd runner && cargo build --release && mkdir -p ../src-tauri/bin && cp target/release/mica-runner.exe ../src-tauri/bin/mica-runner-$(rustc --print host-tuple).exe",
+    "build:licences": "bun licences.ts src-tauri/bin/licences.txt",
     "icons": "bunx @tauri-apps/cli@2.11.4 icon ../ui/public/icon-512.png"
   }
 }

@@ -31,7 +31,7 @@ test("settings edit scoped skills and ask before an unsaved edit is lost", async
 			const path = "/project/.pi/skills/review/SKILL.md";
 			let content = "";
 			const requests: Record<string, unknown>[] = [];
-			Object.assign(window, { skillRequests: requests, settingsClosed: 0 });
+			Object.assign(window, { skillRequests: requests, settingsClosed: 0, providerLoads: 0 });
 			const local = {
 				name: "review",
 				description: "Review changes",
@@ -62,7 +62,9 @@ test("settings edit scoped skills and ask before an unsaved edit is lost", async
 				sendPrompt: async (prompt: string) => {
 					requests.push({ prompt });
 				},
-				loadProviderAuth: async () => {},
+				loadProviderAuth: async () => {
+					(window as unknown as { providerLoads: number }).providerLoads++;
+				},
 				client: {
 					send: async (request: Record<string, unknown>) => {
 						requests.push(request);
@@ -118,6 +120,17 @@ test("settings edit scoped skills and ask before an unsaved edit is lost", async
 		const closed = () =>
 			page.evaluate(() => (window as unknown as { settingsClosed: number }).settingsClosed);
 		await page.getByRole("button", { name: "Extensions", exact: true }).waitFor();
+		const loadsAfter = (status: string) =>
+			page.evaluate(async (status) => {
+				const load = (url: string) => import(url);
+				(await load("/src/store.ts")).useStore.setState({ status });
+				await new Promise((resolve) => setTimeout(resolve, 100));
+				return (window as unknown as { providerLoads: number }).providerLoads;
+			}, status);
+		expect(await loadsAfter("connecting")).toBe(0);
+		expect(await loadsAfter("open")).toBe(1);
+		expect(await loadsAfter("closed")).toBe(1);
+		expect(await loadsAfter("open")).toBe(2);
 		expect(await page.locator(".settings-dialog__agents").count()).toBe(0);
 		expect(await page.locator(".settings-dialog__skills").count()).toBe(0);
 		await page.getByRole("button", { name: "Extensions", exact: true }).click();

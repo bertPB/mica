@@ -46,6 +46,7 @@ import {
 import { writeUploadedFile } from "./files/upload.ts";
 import { pullRequestLinker } from "./github/auto-link.ts";
 import { GitHubClient } from "./github/client.ts";
+import { GitHubLogins } from "./github/login.ts";
 import type { GitHubIntegration } from "./github/tools.ts";
 import { GitHubWatches } from "./github/watches.ts";
 import { ClientHub, type ClientSocket, worthCompressing } from "./hub.ts";
@@ -778,6 +779,9 @@ export async function createMicaServer(options: ServerOptions): Promise<MicaServ
 				.catch(() => log("could not publish GitHub watch state"));
 		},
 	});
+	const githubLogins = new GitHubLogins((login) =>
+		hub.broadcastGlobalEvent({ type: "github.login.changed", login }),
+	);
 	const github: GitHubIntegration = {
 		client: githubClient,
 		watches: githubWatches,
@@ -1007,6 +1011,7 @@ export async function createMicaServer(options: ServerOptions): Promise<MicaServ
 		asks,
 		services,
 		github,
+		githubLogins,
 		terminals,
 		browser,
 		browserSockets,
@@ -1530,16 +1535,10 @@ export async function createMicaServer(options: ServerOptions): Promise<MicaServ
 	// they are done.
 	supervisor.startIdleSweep();
 	supervisor.startWorkspaceSweep();
-	const archived = new Set(preferences.archivedSessionIds());
 	const recoverSessions = Promise.all(
-		interruptedWork.entries().map(async ([sessionId, record]) => {
-			const recovery = archived.has(sessionId)
-				? interruptedWork.delete(sessionId)
-				: supervisor.resumeInterrupted(sessionId, record);
-			await recovery.catch(() => {
-				diagnostics?.warn("session.restart_resume.failed", { sessionId });
-			});
-		}),
+		interruptedWork
+			.entries()
+			.map(([sessionId, record]) => supervisor.resumeInterrupted(sessionId, record)),
 	);
 	void services
 		.restore(recoverSessions)
@@ -1607,6 +1606,7 @@ export async function createMicaServer(options: ServerOptions): Promise<MicaServ
 			const marketplaceStopped = baseContext.marketplaceSync?.stop();
 			await projects.stop();
 			await githubWatches.stop();
+			await githubLogins.stop();
 			tunnel.stop();
 			await services.stopAll();
 			stopLoopWatch?.();
@@ -1616,6 +1616,7 @@ export async function createMicaServer(options: ServerOptions): Promise<MicaServ
 			// else stopped them here, so shutting the server down left them behind.
 			await supervisor.stopAll().catch(() => undefined);
 			await interruptedWork.flush().catch(() => log("could not save interrupted work"));
+			await preferences.flush();
 			await tinyTitles?.stop();
 			clearInterval(revocationPoll);
 			clearInterval(journalSweep);

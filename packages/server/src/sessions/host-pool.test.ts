@@ -135,12 +135,14 @@ function harness(options: {
 		options.spawn ??
 		((command) => {
 			const process = { command, killed: false };
+			const exit = Promise.withResolvers<number>();
 			processes.push(process);
 			return {
 				kill: () => {
 					process.killed = true;
+					setTimeout(() => exit.resolve(143));
 				},
-				exited: new Promise<number>(() => undefined),
+				exited: exit.promise,
 			};
 		});
 	const pool = new HostPool({
@@ -597,37 +599,11 @@ describe("HostPool", () => {
 		await pool.acquire("/work/a", "s2");
 		pool.noteHostDeath("/work/a", "second crash", "s2");
 		now = 2;
+		expect(pool.restartWaitMs("/work/a")).toBe(pool.restartWindowMs - 1);
 		await expect(pool.acquire("/work/a", "s3")).rejects.toMatchObject({
 			code: "agent_unavailable",
 		});
 		expect(processes).toHaveLength(2);
-	});
-
-	test("quarantines a session after causing two host deaths", async () => {
-		let now = 0;
-		let connectCalls = 0;
-		const { pool } = harness({
-			clock: () => now,
-			connect: async () => {
-				connectCalls += 1;
-				if (connectCalls === 1 || connectCalls === 3) throw new Error("missing");
-				const client = fakeClient("/work/a");
-				return client.client;
-			},
-		});
-		await pool.acquire("/work/a", "bad");
-		pool.noteHostDeath("/work/a", "first crash", "bad");
-		now = 61_000;
-		await pool.acquire("/work/a", "sibling");
-		const host = await pool.acquire("/work/a", "bad");
-		host.session("bad").onEvent(() => undefined);
-		pool.noteHostDeath("/work/a", "second crash", "bad");
-
-		expect(pool.isQuarantined("/work/a", "bad")).toBe(true);
-		await expect(pool.acquire("/work/a", "bad")).rejects.toMatchObject({
-			code: "agent_unavailable",
-		});
-		expect(connectCalls).toBe(4);
 	});
 
 	test("ownership check says a held session cannot be cold-written", async () => {
@@ -792,15 +768,13 @@ describe("a host that stops answering", () => {
 		expect(pool.isHeld("s2")).toBe(true);
 	});
 
-	test("the exit of a process it replaced does not end the host that replaced it", async () => {
-		let now = 0;
+	test("it is replaced only once its process is gone, whose exit leaves the new host alone", async () => {
 		let connectCalls = 0;
 		const first = fakeClient("/work/a");
 		const second = fakeClient("/work/a");
 		const exits: Array<(code: number) => void> = [];
 		const deaths: string[] = [];
 		const { pool } = harness({
-			clock: () => now,
 			connect: async () => {
 				connectCalls += 1;
 				if (connectCalls === 1 || connectCalls === 3) throw new Error("ECONNREFUSED");
@@ -818,13 +792,11 @@ describe("a host that stops answering", () => {
 		});
 		await pool.acquire("/work/a", "s1");
 		first.triggerClosed("socket closed");
-		now = 61_000;
-		await pool.acquire("/work/a", "s2");
-		expect(pool.isHeld("s2")).toBe(true);
-
-		// The first process, killed a minute ago, only now reports its exit.
+		const next = pool.acquire("/work/a", "s2");
+		await Bun.sleep(20);
+		expect(connectCalls).toBe(2);
 		exits[0]?.(137);
-		await Bun.sleep(0);
+		await next;
 		expect(pool.isHeld("s2")).toBe(true);
 		expect(pool.hostCount).toBe(1);
 		expect(deaths).toEqual(["socket closed"]);
@@ -870,29 +842,6 @@ describe("a host pool that can be read afterwards", () => {
 		expect(deaths[0]?.death.reason).toBe("socket closed");
 		expect(deaths[0]?.host.cwd).toBe("/work");
 		expect(deaths[0]?.death.interruptedSessionKeys).toEqual(["s1"]);
-		// One death is recoverable, so nothing is beyond retrying yet.
-		expect(deaths[0]?.death.quarantinedSessionKeys).toEqual([]);
-	});
-
-	test("a second death names the session it put beyond retrying", async () => {
-		const deaths: HostDeath[] = [];
-		const clients = [fakeClient("/work"), fakeClient("/work")];
-		let next = 0;
-		const { pool } = harness({
-			connect: async () => clients[next++ % clients.length]?.client as never,
-			onHostDied: (_host, death) => deaths.push(death),
-		});
-
-		for (const client of clients) {
-			await pool.acquire("/work", "s1");
-			pool.markBusy("/work", "s1", true);
-			client.triggerClosed("socket closed");
-		}
-
-		expect(deaths).toHaveLength(2);
-		expect(deaths[0]?.quarantinedSessionKeys).toEqual([]);
-		// Quarantine is what makes a session unattachable. It used to happen silently.
-		expect(deaths[1]?.quarantinedSessionKeys).toEqual(["s1"]);
 	});
 
 	test("a host's last words come with its death", async () => {

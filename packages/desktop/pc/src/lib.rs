@@ -1,9 +1,9 @@
-//! Work on this PC: the native side of a session whose tools run on this Windows PC. The
-//! desktop app and `mica-runner` both use it.
+//! Work on this PC: what agents' tools do here, for `mica-runner`. The desktop app uses only the
+//! folder picker, the addresses and `user.rs`.
 //!
 //! Each session needs one approval: the user's in a native dialog, or `mica-runner`'s own once
-//! it was set up on this PC to approve everything. A grant lives in memory only, is bound to
-//! the server that asked, and ends when either side stops it or the program quits.
+//! it was set up on this PC to approve everything. A grant lives in memory only, belongs to one
+//! server, and ends when either side stops it or the program quits.
 
 mod copy;
 #[cfg(not(windows))]
@@ -12,13 +12,15 @@ mod native;
 #[cfg(feature = "screen")]
 mod screen;
 mod server;
+mod user;
 
 #[cfg(feature = "screen")]
 pub use screen::screen_ready;
 pub use server::{pairing_from_url, server_root, socket_url, Pairing};
+pub use user::{find_program, run_at_sign_in, SignIn};
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -39,18 +41,25 @@ const MAX_READ_BYTES: u64 = 16 * 1024 * 1024;
 /// The protocol allows 2,000 UTF-16 units, and a character can take two.
 const MAX_MESSAGE_CHARS: usize = 1_000;
 
-#[derive(Serialize, Deserialize, Clone, Default)]
+/// The folders offered when a session starts. They belong to the PC, not to a server.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
-	allowed: bool,
 	home: String,
 	roots: Vec<String>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	default_clone_folder: Option<String>,
 }
 
+impl Default for Settings {
+	fn default() -> Self {
+		let home = std::env::var("USERPROFILE").unwrap_or_else(|_| r"C:\".into());
+		Self { home, roots: Vec::new(), default_clone_folder: None }
+	}
+}
+
 impl Settings {
-	fn valid(&self) -> bool {
+	pub fn is_valid(&self) -> bool {
 		is_drive_path(&self.home)
 			&& self.roots.len() <= MAX_ROOTS
 			&& self.roots.iter().all(|root| is_drive_path(root))
@@ -60,11 +69,11 @@ impl Settings {
 
 struct Grant {
 	id: String,
-	server: String,
 	granted_at: u64,
 }
 
 struct RunControl {
+	machine: Machine,
 	session_id: String,
 	cancelled: AtomicBool,
 	/// Part of a copy or a use of the screen, which takes no slot from the commands.
@@ -72,8 +81,6 @@ struct RunControl {
 }
 
 struct Pc {
-	/// Where the settings are saved, for a program that lets the user change them.
-	file: Option<PathBuf>,
 	settings: Settings,
 	grants: HashMap<String, Grant>,
 	/// Grant ids whose approval dialog has not been answered. Ending one makes its answer void.
@@ -108,61 +115,16 @@ impl Pc {
 			.take(MAX_GRANTS)
 			.map(|(session_id, grant)| json!({ "sessionId": session_id, "grantId": grant.id }))
 			.collect();
-		json!({ "account": account(), "settings": self.settings, "grants": grants })
+		let mut settings = json!(self.settings);
+		settings["allowed"] = json!(true);
+		json!({ "account": account(), "settings": settings, "grants": grants })
 	}
 }
 
-static PC: Mutex<Option<Pc>> = Mutex::new(None);
-
-fn with_pc<T>(f: impl FnOnce(&mut Pc) -> T) -> Result<T, String> {
-	let mut guard = PC.lock().unwrap();
-	guard.as_mut().map(f).ok_or_else(|| "Work on this PC is not available".to_owned())
-}
-
-fn open(settings: Settings, file: Option<PathBuf>) {
-	*PC.lock().unwrap() = Some(Pc {
-		file,
-		settings,
-		grants: HashMap::new(),
-		pending: HashSet::new(),
-		runs: HashMap::new(),
-		copies: HashMap::new(),
-	});
-}
-
-fn default_settings(allowed: bool) -> Settings {
-	let home = std::env::var("USERPROFILE").unwrap_or_else(|_| r"C:\".into());
-	Settings { allowed, home, roots: Vec::new(), default_clone_folder: None }
-}
-
-/// Load the saved settings. Agent sessions stay off until the user turns them on here.
-pub fn init(file: PathBuf) {
-	let settings = std::fs::read(&file)
-		.ok()
-		.and_then(|bytes| serde_json::from_slice::<Settings>(&bytes).ok())
-		.filter(Settings::valid)
-		.unwrap_or_else(|| default_settings(false));
-	open(settings, Some(file));
-}
-
-/// For a program the user pairs only to offer this PC: agent sessions are on while it runs.
-pub fn init_offered() {
-	open(default_settings(true), None);
-}
-
-/// Nobody is left to take the result of a run or the answer to a dialog. Grants survive it.
-pub fn connection_lost() {
-	native::close_dialog();
-	let _ = with_pc(|pc| {
-		pc.pending.clear();
-		pc.end_runs(None);
-	});
-}
-
-/// Forget every grant and stop what runs under them.
-pub fn end_all_grants() {
-	let _ = with_pc(Pc::end_all);
-}
+/// This PC as one server may use it. Each server has its own, so that none can name, stop or keep
+/// what belongs to another.
+#[derive(Clone)]
+pub struct Machine(Arc<Mutex<Pc>>);
 
 fn account() -> String {
 	match (std::env::var("USERDOMAIN"), std::env::var("USERNAME")) {
@@ -172,31 +134,104 @@ fn account() -> String {
 	}
 }
 
-/// The account, settings and grants, as `registerPcHost` reports them.
-pub fn state() -> Result<Value, String> {
-	with_pc(|pc| pc.state())
-}
-
-pub fn set_settings(settings: Settings) -> Result<Value, String> {
-	if !settings.valid() {
-		return Err("Invalid PC settings".into());
+impl Machine {
+	pub fn new(settings: Settings) -> Self {
+		Self(Arc::new(Mutex::new(Pc {
+			settings,
+			grants: HashMap::new(),
+			pending: HashSet::new(),
+			runs: HashMap::new(),
+			copies: HashMap::new(),
+		})))
 	}
-	with_pc(|pc| {
-		// The kill switch holds even if saving it fails.
-		if !settings.allowed {
-			pc.end_all();
-			pc.settings.allowed = false;
+
+	fn with<T>(&self, f: impl FnOnce(&mut Pc) -> T) -> T {
+		f(&mut self.0.lock().unwrap())
+	}
+
+	/// The account, settings and grants, as `registerPcHost` reports them.
+	pub fn state(&self) -> Value {
+		self.with(|pc| pc.state())
+	}
+
+	pub fn set_settings(&self, settings: Settings) {
+		self.with(|pc| pc.settings = settings);
+	}
+
+	/// Nobody is left to take the result of a run or the answer to a dialog. Grants survive it.
+	pub fn connection_lost(&self) {
+		self.with(|pc| {
+			pc.pending.clear();
+			pc.end_runs(None);
+		});
+	}
+
+	/// Forget every grant and stop what runs under them.
+	pub fn end_all_grants(&self) {
+		self.with(Pc::end_all);
+	}
+
+	/// Nothing runs, arrives or waits for an answer.
+	pub fn is_idle(&self) -> bool {
+		self.with(|pc| pc.runs.is_empty() && pc.copies.is_empty() && pc.pending.is_empty())
+	}
+
+	/// Take in a request for access. None when it is asked already.
+	pub fn request_grant(&self, request: GrantRequest) -> Result<Option<PendingGrant>, String> {
+		if !is_uuid(&request.grant_id) || request.session_id.is_empty() || request.server.is_empty() {
+			return Err("Invalid PC approval request".into());
 		}
-		if let Some(file) = &pc.file {
-			let bytes = serde_json::to_vec_pretty(&settings).map_err(|error| error.to_string())?;
-			if let Some(parent) = file.parent() {
-				std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+		let new = self.with(|pc| pc.pending.insert(request.grant_id.clone()));
+		Ok(new.then(|| PendingGrant { machine: self.clone(), request }))
+	}
+
+	pub fn end_grant(&self, session_id: &str, grant_id: &str) {
+		self.with(|pc| {
+			pc.pending.remove(grant_id);
+			if pc.grants.get(session_id).is_some_and(|grant| grant.id == grant_id) {
+				pc.grants.remove(session_id);
+				pc.end_runs(Some(session_id));
 			}
-			std::fs::write(file, bytes).map_err(|error| error.to_string())?;
+		});
+	}
+
+	/// Take in a run, or say why this PC will not do it. From here a lost connection, a revoked
+	/// grant and `cancel` all stop it, also before `execute`.
+	pub fn begin_run(&self, request: RunRequest) -> Result<Result<Run, Value>, String> {
+		if !is_uuid(&request.request_id) {
+			return Err("Invalid PC run request".into());
 		}
-		pc.settings = settings;
-		Ok(pc.state())
-	})?
+		Ok(self.with(|pc| {
+			let granted =
+				pc.grants.get(&request.session_id).is_some_and(|grant| grant.id == request.grant_id);
+			if !granted {
+				return Err(json!({ "status": "no-grant" }));
+			}
+			let short = request.operation.is_short();
+			let full = !short && pc.runs.values().filter(|run| !run.short).count() >= MAX_RUNS;
+			if full || pc.runs.contains_key(&request.request_id) {
+				return Err(json!({ "status": "busy" }));
+			}
+			let control = Arc::new(RunControl {
+				machine: self.clone(),
+				session_id: request.session_id.clone(),
+				cancelled: AtomicBool::new(false),
+				short,
+			});
+			pc.runs.insert(request.request_id.clone(), Arc::clone(&control));
+			Ok(Run { request, control })
+		}))
+	}
+
+	/// Stop a run, or give up a copy that is named by its own id.
+	pub fn cancel(&self, request_id: &str) {
+		self.with(|pc| {
+			pc.copies.remove(request_id);
+			if let Some(run) = pc.runs.get(request_id) {
+				run.cancelled.store(true, Ordering::Release);
+			}
+		});
+	}
 }
 
 #[derive(Deserialize)]
@@ -214,77 +249,53 @@ pub struct GrantRequest {
 
 /// Who answers a request for access.
 pub enum Approval {
-	/// The user, in a native dialog above the `owner` window. Zero is no window.
-	Ask { owner: isize },
+	/// The user, in a native dialog.
+	Ask,
 	/// The user did in advance, on this PC. Never for a caller to take from the server.
 	Always,
 }
 
-/// A request for access that waits for its answer.
-pub struct PendingGrant(GrantRequest);
+/// A request for access that waits for its answer. Ending it makes the answer void.
+pub struct PendingGrant {
+	machine: Machine,
+	request: GrantRequest,
+}
 
 impl Drop for PendingGrant {
 	fn drop(&mut self) {
-		let _ = with_pc(|pc| pc.pending.remove(&self.0.grant_id));
+		self.machine.with(|pc| pc.pending.remove(&self.request.grant_id));
 	}
-}
-
-/// Take in a request for access. None when agent sessions are off here.
-pub fn request_grant(request: GrantRequest) -> Result<Option<PendingGrant>, String> {
-	if !is_uuid(&request.grant_id) || request.session_id.is_empty() || request.server.is_empty() {
-		return Err("Invalid PC approval request".into());
-	}
-	with_pc(|pc| {
-		(pc.settings.allowed && pc.pending.insert(request.grant_id.clone()))
-			.then(|| PendingGrant(request))
-	})
 }
 
 impl PendingGrant {
 	/// Blocks for as long as the dialog is open.
 	pub fn resolve(self, approval: Approval) -> bool {
-		let request = &self.0;
+		let Self { machine, request } = &self;
 		let allowed = match approval {
-			Approval::Ask { owner } => {
+			Approval::Ask => {
 				let prompt = native::GrantPrompt {
 					title: request.session_title.chars().take(200).collect(),
 					project: request.project,
 					server: request.server.clone(),
 					account: account(),
 				};
-				native::consent(owner, &prompt, &request.grant_id, request.expires_at)
-					&& now_ms() < request.expires_at
+				let is_open = || machine.with(|pc| pc.pending.contains(&request.grant_id));
+				native::consent(&prompt, request.expires_at, &is_open) && now_ms() < request.expires_at
 			}
 			Approval::Always => true,
 		};
-		with_pc(|pc| {
-			let pending = pc.pending.remove(&request.grant_id);
-			if !allowed || !pending || !pc.settings.allowed {
+		machine.with(|pc| {
+			if !pc.pending.remove(&request.grant_id) || !allowed {
 				return false;
 			}
 			pc.end_runs(Some(&request.session_id));
 			pc.grants.insert(
 				request.session_id.clone(),
-				Grant {
-					id: request.grant_id.clone(),
-					server: request.server.clone(),
-					granted_at: now_ms(),
-				},
+				Grant { id: request.grant_id.clone(), granted_at: now_ms() },
 			);
 			true
 		})
-		.unwrap_or(false)
 	}
-}
-
-pub fn end_grant(session_id: &str, grant_id: &str) -> Result<(), String> {
-	with_pc(|pc| {
-		pc.pending.remove(grant_id);
-		if pc.grants.get(session_id).is_some_and(|grant| grant.id == grant_id) {
-			pc.grants.remove(session_id);
-			pc.end_runs(Some(session_id));
-		}
-	})
 }
 
 #[derive(Deserialize)]
@@ -357,7 +368,6 @@ pub struct RunRequest {
 	session_id: String,
 	grant_id: String,
 	request_id: String,
-	server: String,
 	operation: Operation,
 }
 
@@ -369,37 +379,8 @@ pub struct Run {
 
 impl Drop for Run {
 	fn drop(&mut self) {
-		let _ = with_pc(|pc| pc.runs.remove(&self.request.request_id));
+		self.control.machine.with(|pc| pc.runs.remove(&self.request.request_id));
 	}
-}
-
-/// Take in a run, or say why this PC will not do it. From here a lost connection, a revoked
-/// grant and `cancel` all stop it, also before `execute`.
-pub fn begin_run(request: RunRequest) -> Result<Result<Run, Value>, String> {
-	if !is_uuid(&request.request_id) {
-		return Err("Invalid PC run request".into());
-	}
-	with_pc(|pc| {
-		let granted = pc.settings.allowed
-			&& pc.grants.get(&request.session_id).is_some_and(|grant| {
-				grant.id == request.grant_id && grant.server == request.server
-			});
-		if !granted {
-			return Err(json!({ "status": "no-grant" }));
-		}
-		let short = request.operation.is_short();
-		let full = !short && pc.runs.values().filter(|run| !run.short).count() >= MAX_RUNS;
-		if full || pc.runs.contains_key(&request.request_id) {
-			return Err(json!({ "status": "busy" }));
-		}
-		let control = Arc::new(RunControl {
-			session_id: request.session_id.clone(),
-			cancelled: AtomicBool::new(false),
-			short,
-		});
-		pc.runs.insert(request.request_id.clone(), Arc::clone(&control));
-		Ok(Run { request, control })
-	})
 }
 
 impl Run {
@@ -414,16 +395,6 @@ impl Run {
 			result
 		}
 	}
-}
-
-/// Stop a run, or give up a copy that is named by its own id.
-pub fn cancel(request_id: &str) -> Result<(), String> {
-	with_pc(|pc| {
-		pc.copies.remove(request_id);
-		if let Some(run) = pc.runs.get(request_id) {
-			run.cancelled.store(true, Ordering::Release);
-		}
-	})
 }
 
 pub fn pick_folder(owner: isize) -> Option<String> {
@@ -476,13 +447,13 @@ fn file_result(result: Result<Value, String>) -> Value {
 /// Change a file only while the run still holds its grant. Revoking takes the same lock,
 /// so it lands wholly before or after the change.
 fn unless_cancelled(control: &RunControl, change: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
-	with_pc(|_| {
+	control.machine.with(|_| {
 		if control.cancelled.load(Ordering::Acquire) {
 			Err("Cancelled before the change was made.".to_owned())
 		} else {
 			change()
 		}
-	})?
+	})
 }
 
 fn read(path: &Path, offset: usize, limit: usize) -> Result<Value, String> {
@@ -746,7 +717,7 @@ mod native {
 	use std::os::windows::{ffi::OsStringExt, io::AsRawHandle, process::CommandExt};
 	use std::path::{Path, PathBuf};
 	use std::process::{Command, Stdio};
-	use std::sync::atomic::{AtomicU64, Ordering};
+	use std::sync::atomic::Ordering;
 	use std::sync::{mpsc, Mutex};
 	use std::time::{Duration, Instant};
 	use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HWND};
@@ -763,16 +734,30 @@ mod native {
 	use windows_sys::Win32::System::Threading::{
 		OpenThread, ResumeThread, CREATE_NO_WINDOW, CREATE_SUSPENDED, THREAD_SUSPEND_RESUME,
 	};
+	#[cfg(not(test))]
+	use windows_sys::Win32::UI::Controls::TaskDialogIndirect;
 	use windows_sys::Win32::UI::Controls::{
-		TaskDialogIndirect, TASKDIALOGCONFIG, TASKDIALOG_BUTTON, TDF_CALLBACK_TIMER, TDM_CLICK_BUTTON,
+		TASKDIALOGCONFIG, TASKDIALOG_BUTTON, TDF_CALLBACK_TIMER, TDM_CLICK_BUTTON,
 		TDN_CREATED, TDN_TIMER, TD_WARNING_ICON,
 	};
 	use windows_sys::Win32::UI::Shell::{
-		SHBrowseForFolderW, SHGetPathFromIDListW, BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW,
+		IsUserAnAdmin, SHBrowseForFolderW, SHGetPathFromIDListW, BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW,
 	};
 	use windows_sys::Win32::UI::WindowsAndMessaging::{
 		SendMessageW, SetWindowPos, HWND_TOPMOST, IDCANCEL, SWP_NOMOVE, SWP_NOSIZE,
 	};
+
+	/// Windows only has the real one for a program with our manifest, and would not start the tests.
+	#[cfg(test)]
+	#[allow(non_snake_case)]
+	unsafe fn TaskDialogIndirect(
+		_: *const TASKDIALOGCONFIG,
+		_: *mut i32,
+		_: *mut i32,
+		_: *mut windows_sys::core::BOOL,
+	) -> i32 {
+		-1
+	}
 
 	const OUTPUT_TAIL: usize = 64 * 1024;
 	const FLUSH_BYTES: usize = 8 * 1024;
@@ -789,23 +774,19 @@ mod native {
 		pub(super) account: String,
 	}
 
+	/// One question at a time, whichever server asks.
 	static DIALOG: Mutex<()> = Mutex::new(());
-	static DIALOG_EXPIRES: AtomicU64 = AtomicU64::new(0);
-	/// Bumped to close the open dialog, for a reload or quit.
-	static DIALOG_GENERATION: AtomicU64 = AtomicU64::new(0);
-	static OPEN_GENERATION: AtomicU64 = AtomicU64::new(0);
-	static OPEN_GRANT: Mutex<String> = Mutex::new(String::new());
 
-	pub(super) fn close_dialog() {
-		DIALOG_GENERATION.fetch_add(1, Ordering::AcqRel);
+	/// The time ran out, or whoever asked no longer waits.
+	struct Question<'a> {
+		expires_at: u64,
+		is_open: &'a dyn Fn() -> bool,
 	}
 
-	/// Expired, closed by a reload or quit, or the request was ended while it was open.
-	fn dialog_over() -> bool {
-		let grant = OPEN_GRANT.lock().map(|id| id.clone()).unwrap_or_default();
-		now_ms() >= DIALOG_EXPIRES.load(Ordering::Acquire)
-			|| DIALOG_GENERATION.load(Ordering::Acquire) != OPEN_GENERATION.load(Ordering::Acquire)
-			|| !super::with_pc(|pc| pc.pending.contains(&grant)).unwrap_or(false)
+	impl Question<'_> {
+		fn is_over(&self) -> bool {
+			now_ms() >= self.expires_at || !(self.is_open)()
+		}
 	}
 
 	unsafe extern "system" fn dialog_callback(
@@ -813,17 +794,19 @@ mod native {
 		event: u32,
 		_: usize,
 		_: isize,
-		owner: isize,
+		question: isize,
 	) -> i32 {
 		// Windows opens a dialog of a program without a window behind the others.
-		if event as i32 == TDN_CREATED && owner == 0 {
+		if event as i32 == TDN_CREATED {
 			unsafe {
 				SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
 			}
 		}
-		if matches!(event as i32, TDN_CREATED | TDN_TIMER) && dialog_over() {
+		if matches!(event as i32, TDN_CREATED | TDN_TIMER) {
 			unsafe {
-				SendMessageW(hwnd, TDM_CLICK_BUTTON as u32, IDCANCEL as usize, 0);
+				if (*(question as *const Question)).is_over() {
+					SendMessageW(hwnd, TDM_CLICK_BUTTON as u32, IDCANCEL as usize, 0);
+				}
 			}
 		}
 		0
@@ -834,21 +817,10 @@ mod native {
 	}
 
 	/// One approval for the whole session or project. Deny is the default and what a timeout picks.
-	pub(super) fn consent(owner: isize, prompt: &GrantPrompt, grant_id: &str, expires_at: u64) -> bool {
-		let generation = DIALOG_GENERATION.load(Ordering::Acquire);
+	pub(super) fn consent(prompt: &GrantPrompt, expires_at: u64, is_open: &dyn Fn() -> bool) -> bool {
 		let Ok(_open) = DIALOG.lock() else { return false };
-		if generation != DIALOG_GENERATION.load(Ordering::Acquire)
-			|| expires_at <= now_ms()
-			|| expires_at - now_ms() > super::MAX_GRANT_WINDOW_MS
-		{
-			return false;
-		}
-		OPEN_GENERATION.store(generation, Ordering::Release);
-		DIALOG_EXPIRES.store(expires_at, Ordering::Release);
-		if let Ok(mut open) = OPEN_GRANT.lock() {
-			grant_id.clone_into(&mut open);
-		}
-		if dialog_over() {
+		let question = Question { expires_at, is_open };
+		if question.is_over() || expires_at - now_ms() > super::MAX_GRANT_WINDOW_MS {
 			return false;
 		}
 		let window_title = wide("mica");
@@ -864,8 +836,13 @@ mod native {
 		};
 		let instruction =
 			wide(&format!("Let {kind}\u{201c}{}\u{201d} work on this PC?", prompt.title));
+		let administrator = if unsafe { IsUserAnAdmin() } != 0 {
+			"That includes actions that need administrator rights."
+		} else {
+			"Actions that need administrator rights still show a Windows prompt."
+		};
 		let content = wide(&format!(
-			"{who} from {} will run PowerShell commands and change files as {}, without asking again {scope}. It can do anything this Windows account can do. Actions that need administrator rights still show a Windows prompt.",
+			"{who} from {} will run PowerShell commands and change files as {}, without asking again {scope}. It can do anything this Windows account can do. {administrator}",
 			prompt.server, prompt.account,
 		));
 		let allow = wide(allow);
@@ -876,7 +853,6 @@ mod native {
 		];
 		let mut config: TASKDIALOGCONFIG = unsafe { std::mem::zeroed() };
 		config.cbSize = std::mem::size_of::<TASKDIALOGCONFIG>() as u32;
-		config.hwndParent = owner as HWND;
 		config.dwFlags = TDF_CALLBACK_TIMER;
 		config.pszWindowTitle = window_title.as_ptr();
 		config.Anonymous1.pszMainIcon = TD_WARNING_ICON;
@@ -886,12 +862,12 @@ mod native {
 		config.pButtons = buttons.as_ptr();
 		config.nDefaultButton = IDCANCEL;
 		config.pfCallback = Some(dialog_callback);
-		config.lpCallbackData = owner;
+		config.lpCallbackData = &raw const question as isize;
 		let mut button = 0;
 		let hr = unsafe {
 			TaskDialogIndirect(&config, &mut button, std::ptr::null_mut(), std::ptr::null_mut())
 		};
-		hr >= 0 && button == ALLOW && !dialog_over()
+		hr >= 0 && button == ALLOW && !question.is_over()
 	}
 
 	pub(super) fn pick_folder(owner: isize) -> Option<String> {
@@ -1046,6 +1022,7 @@ mod native {
 			// Given as -EncodedCommand, it would print its errors as XML.
 			.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
 			.arg(script)
+			.env("PATH", crate::user::path())
 			.current_dir(cwd)
 			// Suspended until it is in the job, so nothing it starts can escape a kill.
 			.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED)
@@ -1215,12 +1192,39 @@ mod tests {
 
 	#[test]
 	fn saved_settings_round_trip_without_an_absent_clone_folder() {
-		let settings: Settings =
-			serde_json::from_str(r#"{"allowed":true,"home":"C:\\Users\\a","roots":["D:\\src"]}"#).unwrap();
-		assert!(settings.valid());
-		assert_eq!(
-			serde_json::to_value(&settings).unwrap(),
-			json!({ "allowed": true, "home": r"C:\Users\a", "roots": [r"D:\src"] }),
-		);
+		let saved = r#"{"home":"C:\\Users\\a","roots":["D:\\src"]}"#;
+		let settings: Settings = serde_json::from_str(saved).unwrap();
+		assert!(settings.is_valid());
+		assert_eq!(serde_json::to_string(&settings).unwrap(), saved);
+	}
+
+	#[test]
+	fn one_server_cannot_end_or_use_what_another_was_given() {
+		let (own, other) = (Machine::new(Settings::default()), Machine::new(Settings::default()));
+		let id = "00000000-0000-4000-8000-000000000001";
+		let request = || GrantRequest {
+			session_id: "s".into(),
+			grant_id: id.into(),
+			session_title: "Build".into(),
+			project: false,
+			expires_at: u64::MAX,
+			server: "a.example".into(),
+		};
+		assert!(own.request_grant(request()).unwrap().unwrap().resolve(Approval::Always));
+		let run = || {
+			let operation = Operation::Read { path: "C:\\".into(), offset: None, limit: None };
+			RunRequest { session_id: "s".into(), grant_id: id.into(), request_id: id.into(), operation }
+		};
+		assert!(other.begin_run(run()).unwrap().is_err());
+		let held = own.begin_run(run()).unwrap().unwrap();
+		other.cancel(id);
+		other.end_grant("s", id);
+		other.end_all_grants();
+		assert!(!held.control.cancelled.load(Ordering::Acquire));
+		assert!(!own.is_idle());
+		own.end_all_grants();
+		assert!(held.control.cancelled.load(Ordering::Acquire));
+		drop(held);
+		assert!(own.is_idle());
 	}
 }

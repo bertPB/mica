@@ -20,10 +20,16 @@ export type CommandWatchTarget = {
 /** Has no timeout of its own: the service manager ends the job, and this watch ends with it. */
 type JobWatchTarget = { kind: "job"; serviceId: string; command: string };
 export type WatchTarget = GitHubWatchTarget | CommandWatchTarget | JobWatchTarget;
+/** Only ever delivered, never polled or listed: a thread's report, or a word about a silent job. */
+type ReportTarget = { kind: "thread" } | { kind: "silence"; job: JobWatchTarget };
+/** A running job that prints nothing. Its session is woken each time the level is a new high. */
+export type JobSilence = { level: number; since: number; output: string };
 
 type Options = {
 	path: string;
-	poll(target: WatchTarget): Promise<{ status: GitHubWatchStatus; detail?: string }>;
+	poll(
+		target: WatchTarget,
+	): Promise<{ status: GitHubWatchStatus; detail?: string; silence?: JobSilence }>;
 	deliver(
 		sessionId: string,
 		watch: GitHubWatch,
@@ -37,17 +43,21 @@ type Options = {
 
 type Entry = {
 	sessionId: string;
-	/** A thread's report arrives finished, so it is only ever delivered, never polled. */
-	target: WatchTarget | { kind: "thread" };
+	target: WatchTarget | ReportTarget;
 	lastOutput?: string;
+	/** The highest level of silence the session was woken for. */
+	silenceLevel?: number;
 	watch: GitHubWatch;
 	errors: number;
 	nextPoll: number;
 	outbox?: { attempts: number; next: number; dispatching?: boolean };
 };
 
+const isReport = (target: Entry["target"]): target is ReportTarget =>
+	target.kind === "thread" || target.kind === "silence";
+
 function targetKey(target: Entry["target"]): string {
-	if (target.kind === "thread") return target.kind;
+	if (isReport(target)) return target.kind;
 	if (target.kind === "job") return JSON.stringify([target.kind, target.serviceId]);
 	if (target.kind === "command") return JSON.stringify([target.kind, target.cwd, target.command]);
 	return JSON.stringify(
@@ -249,17 +259,17 @@ export class GitHubWatches {
 	list(sessionId: string): Promise<GitHubWatch[]> {
 		return this.serialize(async () =>
 			this.entries
-				.filter((entry) => entry.sessionId === sessionId && entry.target.kind !== "thread")
+				.filter((entry) => entry.sessionId === sessionId && !isReport(entry.target))
 				.map(({ watch }) => ({ ...watch })),
 		);
 	}
 
-	/** The sessions with a watch that will wake them. A thread's report is no wait of its coordinator. */
+	/** The sessions with a watch that will wake them. Nobody waits for a report. */
 	awaitingSessionIds(): Promise<string[]> {
 		return this.serialize(async () => [
 			...new Set(
 				this.entries.flatMap(({ sessionId, target, watch }) =>
-					target.kind !== "thread" && isAwaited(watch) ? sessionId : [],
+					!isReport(target) && isAwaited(watch) ? sessionId : [],
 				),
 			),
 		]);
@@ -355,7 +365,7 @@ export class GitHubWatches {
 		return this.serialize(async () => {
 			const moves = ({ sessionId, watch, outbox }: Entry) =>
 				sessionId === from &&
-				(watch.status === "pending" || (watch.delivery === "queued" && !outbox?.dispatching));
+				(outbox ? watch.delivery === "queued" && !outbox.dispatching : watch.status === "pending");
 			if (!this.entries.some(moves)) return;
 			await this.save(
 				this.entries.map((entry) => (moves(entry) ? { ...entry, sessionId: to } : entry)),
@@ -372,9 +382,37 @@ export class GitHubWatches {
 		};
 	}
 
+	private waitsForJob({ sessionId }: Entry, { serviceId }: JobWatchTarget): boolean {
+		return this.entries.some(
+			({ watch, ...item }) =>
+				watch.id === serviceId && watch.status === "pending" && item.sessionId === sessionId,
+		);
+	}
+
+	/** What it says is filled in when it is sent, which can be a while later. */
+	private silentJob({ sessionId, watch }: Entry, job: JobWatchTarget, now: number): Entry {
+		const { label, command } = watch;
+		return {
+			sessionId,
+			target: { kind: "silence", job },
+			watch: {
+				id: randomUUID(),
+				job: true,
+				command,
+				label,
+				status: "pending",
+				createdAt: now,
+				delivery: "queued",
+			},
+			errors: 0,
+			nextPoll: now,
+			outbox: { attempts: 0, next: now },
+		};
+	}
+
 	private expired(entry: Entry, now: number): boolean {
 		const { target } = entry;
-		if (target.kind === "job") return false;
+		if (target.kind === "job" || isReport(target)) return false;
 		const age = now - entry.watch.createdAt;
 		return age >= (target.kind === "command" ? target.timeoutMs : this.expiry);
 	}
@@ -424,7 +462,7 @@ export class GitHubWatches {
 		}
 		// Longest-overdue first, so frequent command checks cannot starve other watches of the four slots.
 		for (const entry of [...entries].sort((a, b) => a.nextPoll - b.nextPoll)) {
-			if (entry.target.kind === "thread") continue;
+			if (isReport(entry.target)) continue;
 			if (entry.watch.status !== "pending" || entry.nextPoll > now || this.polls.size >= 4)
 				continue;
 			const key = this.pollKey(entry);
@@ -447,12 +485,13 @@ export class GitHubWatches {
 			const started = this.now();
 			const result = await Promise.resolve()
 				.then(() => this.options.poll(structuredClone(target)))
-				.catch(() => ({ status: "unavailable" as const, detail: undefined }));
+				.catch(() => ({ status: "unavailable" as const, detail: undefined, silence: undefined }));
 			await this.serialize(async () => {
 				if (this.active !== active) return;
 				const now = this.now();
 				const changed = new Set<string>();
 				let updated = false;
+				const reports: Entry[] = [];
 				const entries = this.entries.map((entry) => {
 					if (entry.watch.status !== "pending" || this.pollKey(entry) !== key) return entry;
 					updated = true;
@@ -466,6 +505,15 @@ export class GitHubWatches {
 						return this.timeOut({ ...entry, lastOutput }, now);
 					}
 					if (result.status === "pending" || (result.status === "unavailable" && errors < 4)) {
+						if (
+							target.kind === "job" &&
+							(result.silence?.level ?? 0) > (entry.silenceLevel ?? 0) &&
+							!this.entries.some(
+								(item) =>
+									item.target.kind === "silence" && item.target.job.serviceId === target.serviceId,
+							)
+						)
+							reports.push(this.silentJob(entry, target, now));
 						return {
 							...entry,
 							lastOutput,
@@ -496,8 +544,8 @@ export class GitHubWatches {
 							: result.detail,
 					);
 				});
-				if (updated) await this.save(entries, changed);
-				if (changed.size) this.schedule(0);
+				if (updated) await this.save([...entries, ...reports], changed);
+				if (changed.size || reports.length) this.schedule(0);
 			});
 		} catch (error) {
 			console.error("GitHub watch poll could not be persisted", error);
@@ -508,11 +556,25 @@ export class GitHubWatches {
 
 	private async deliver(entry: Entry, active: object): Promise<void> {
 		try {
+			const { target } = entry;
+			const silence =
+				target.kind === "silence" ? (await this.options.poll(target.job)).silence : undefined;
 			const claimed = await this.serialize(async () => {
 				if (this.active !== active || !this.entries.includes(entry) || !entry.outbox) return;
+				// The job has ended or prints again, or this session no longer waits for it.
+				if (target.kind === "silence" && !(silence && this.waitsForJob(entry, target.job))) {
+					await this.save(this.entries.filter((item) => item !== entry));
+					return;
+				}
 				if (entry.outbox.dispatching || entry.watch.delivery === "started") return entry;
 				// After a server crash, confirm whether the host accepted before allowing Stop.
 				const claim = { ...entry, outbox: { ...entry.outbox, dispatching: true } };
+				if (target.kind === "silence" && silence)
+					claim.watch = {
+						...entry.watch,
+						silent: { serviceId: target.job.serviceId, since: silence.since },
+						detail: silence.output,
+					};
 				await this.save(this.entries.map((item) => (item === entry ? claim : item)));
 				return claim;
 			});
@@ -547,10 +609,13 @@ export class GitHubWatches {
 								dispatching: result === "rejected",
 							};
 				const next = { ...claimed, watch, outbox };
+				const told = started && claimed.watch.delivery !== "started" ? silence?.level : undefined;
 				await this.save(
 					this.entries.flatMap((item) => {
+						if (told && item.watch.id === claimed.watch.silent?.serviceId)
+							return [{ ...item, silenceLevel: told }];
 						if (item !== claimed) return [item];
-						return outbox || claimed.target.kind !== "thread" ? [next] : [];
+						return outbox || !isReport(claimed.target) ? [next] : [];
 					}),
 					watch.delivery !== claimed.watch.delivery ? [claimed.sessionId] : [],
 				);

@@ -774,6 +774,11 @@ export class Projects {
 	}
 
 	observe(sessionId: string, event: SessionEvent): void {
+		if (event.type === "session.error") {
+			// Also before the start, when a turn that is not resumed any more ends with its reason.
+			const thread = this.#store.find(sessionId)?.thread;
+			if (thread) this.#lastErrors.set(thread.id, event.error.message);
+		}
 		if (!this.#running) return;
 		if (changesArtifacts(event)) {
 			const project = this.#store.find(sessionId)?.project;
@@ -792,8 +797,6 @@ export class Projects {
 				thread.error = undefined;
 				void this.#save(project);
 			}
-		} else if (event.type === "session.error") {
-			this.#lastErrors.set(thread.id, event.error.message);
 		}
 		this.#touch(project, thread);
 	}
@@ -877,7 +880,7 @@ export class Projects {
 		const supervisor = this.#options.supervisor();
 		const abort = async () => supervisor.get(sessionId)?.abort();
 		try {
-			if (!supervisor.cancelWorkspaceContinuation(sessionId)) await abort();
+			if (!supervisor.cancelContinuation(sessionId)) await abort();
 			// An abort misses a turn that is only being started, so wait for that one and stop it too.
 			if (supervisor.isBusy(sessionId)) await supervisor.withSessionOperation(sessionId, abort);
 		} finally {
@@ -1231,7 +1234,11 @@ export class Projects {
 					thread.prompts.length > 0 &&
 					thread.error === undefined &&
 					!this.#starting.has(thread.id) &&
-					!(thread.sessionId && this.#options.supervisor().get(thread.sessionId)?.isStreaming),
+					!(
+						thread.sessionId &&
+						(this.#options.supervisor().get(thread.sessionId)?.isStreaming ||
+							this.#options.supervisor().isRecovering(thread.sessionId))
+					),
 			)
 			.sort((a, b) => a.thread.queuedAt - b.thread.queuedAt);
 		for (const next of queued) {

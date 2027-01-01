@@ -1,6 +1,34 @@
 import { z } from "zod";
 import { ThreadReportSchema } from "./projects.ts";
 
+/** Where GitHub takes the one-time code of a sign-in. */
+export const GITHUB_DEVICE_URL = "https://github.com/login/device";
+
+/** Who the server is signed in as at github.com, for git, `gh` and the agents. */
+export const GitHubLoginSchema = z.object({
+	signedIn: z.boolean(),
+	/** Missing when the login is a token whose account GitHub could not be asked for. */
+	account: z.string().optional(),
+	/** GitHub no longer accepts the stored login. */
+	rejected: z.boolean().optional(),
+	/** The server is given its login at every start, so it cannot be changed here. */
+	fixed: z.boolean(),
+	/** A sign-in that waits for the user to enter the code. */
+	signIn: z.object({ code: z.string(), url: z.string() }).optional(),
+	/** Why the last sign-in failed. */
+	error: z.string().optional(),
+});
+export type GitHubLogin = z.infer<typeof GitHubLoginSchema>;
+
+export const GITHUB_SIGN_IN_NEEDED =
+	"GitHub needs a sign-in on this server: Settings > General > GitHub.";
+
+/** Whether git or `gh` failed because the server has no login that GitHub accepts. */
+export const gitHubAsksForSignIn = (output: string): boolean =>
+	/please run: {1,2}gh auth login|could not read Username for 'https:\/\/github\.com|Authentication failed for 'https:\/\/github\.com\//u.test(
+		output,
+	);
+
 export const GitHubRefSchema = z.object({
 	owner: z.string().regex(/^[a-z0-9][a-z0-9-]{0,38}$/),
 	repo: z
@@ -84,6 +112,8 @@ export const GitHubWatchSchema = z.object({
 	job: z.literal(true).optional(),
 	/** A project thread reporting to its coordinator, which travels through the watch queue. */
 	thread: ThreadReportSchema.optional(),
+	/** The job still runs and has printed nothing since then. Travels the same way. */
+	silent: z.object({ serviceId: z.string(), since: z.number() }).optional(),
 	label: z.string(),
 	status: GitHubWatchStatusSchema,
 	detail: z.string().optional(),
@@ -93,6 +123,16 @@ export const GitHubWatchSchema = z.object({
 });
 export type GitHubWatch = z.infer<typeof GitHubWatchSchema>;
 export type GitHubWatchStatus = z.infer<typeof GitHubWatchStatusSchema>;
+
+/** The result of a watch or a job, as recorded in the transcript of the session that waited for it. */
+export const WATCH_MESSAGE_TYPE = "mica:github-watch-completion";
+export const WatchNoticeSchema = GitHubWatchSchema.pick({
+	label: true,
+	status: true,
+	job: true,
+	silent: true,
+});
+export type WatchNotice = z.infer<typeof WatchNoticeSchema>;
 
 /** Its result will start another turn, so the session it belongs to is not done. */
 export const isAwaited = ({ status, delivery }: GitHubWatch): boolean =>

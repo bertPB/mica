@@ -6,6 +6,7 @@ import {
 	elementsOf,
 	findElement,
 	lineOf,
+	reachesDesktop,
 	shows,
 } from "./screen-view.ts";
 
@@ -128,6 +129,69 @@ test("a name finds the item of the open menu before the button under it", () => 
 	expect(role("rename", false)).toBe("button");
 	expect(role("rename", true)).toBe("menuitem");
 	expect(role("button:Rename", true)).toBe("button");
+});
+
+test("the choices of an open list can be clicked, wherever an app puts them in its tree", () => {
+	const box = at(200, 200, 100, 20);
+	const options = [
+		node("option", "Light", { bounds: at(200, 200, 100, 20) }),
+		node("option", "Dark", { bounds: at(200, 230, 100, 20) }),
+	];
+	const list = (bounds: DriverNode["bounds"]) =>
+		node("listbox", "", bounds ? { bounds, children: options } : { children: options });
+	const taskbar = node("group", "Taskbar", { children: [node("button", "Start")] });
+	const apps: Record<string, Partial<DriverNode>> = {
+		winui: { states: ["expanded"], children: options },
+		browser: { states: ["expanded"], children: [list(at(200, 200, 100, 10))] },
+		win32: { children: [list(at(200, 200, 100, 60)), taskbar] },
+	};
+	const button = node("button", "Dark", { bounds: at(200, 230) });
+	for (const [app, more] of Object.entries(apps)) {
+		const window = windowOf(button, node("combobox", "Mode", { bounds: box, ...more }));
+		const elements = reader()(window);
+		expect(findElement(elements, "Dark"), app).toMatchObject({
+			element: { role: "option", inMenu: true, visible: at(200, 230, 100, 20) },
+		});
+		expect(findElement(elements, "Start"), app).toHaveProperty("problem");
+		expect(reachesDesktop(window), app).toBe(app === "win32");
+	}
+});
+
+test("what a web page has next to its open list stays", () => {
+	const search = node("group", "", {
+		bounds: at(200, 200),
+		children: [node("textfield", "Search", { bounds: at(200, 200) })],
+	});
+	const window = windowOf(
+		node("combobox", "Mode", {
+			bounds: at(200, 200),
+			states: ["expanded"],
+			children: [search, node("listbox", "", { children: [node("option", "Dark")] })],
+		}),
+	);
+	expect(reachesDesktop(window)).toBe(false);
+	expect(findElement(reader()(window), "Search")).toHaveProperty("element");
+});
+
+test("a closed list hides its choices, and those are news once it opens", () => {
+	const read = reader();
+	const combobox = (state: string) =>
+		read(
+			windowOf(
+				node("combobox", "Mode", {
+					bounds: at(200, 200),
+					states: [state],
+					children: [node("option", "Dark", { bounds: at(200, 230) })],
+				}),
+			),
+		);
+	const closed = combobox("collapsed");
+	expect(closed[1]).toMatchObject({ name: "Dark", inMenu: false });
+	expect(closed[1]?.visible).toBeUndefined();
+	expect(changesBetween(closed, combobox("expanded")).changed.map(({ name }) => name)).toEqual([
+		"Mode",
+		"Dark",
+	]);
 });
 
 test("a similar or a double name is never chosen, but named", () => {

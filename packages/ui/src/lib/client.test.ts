@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { type PcOperation, PROTOCOL_VERSION } from "@mica/protocol";
+import { PROTOCOL_VERSION } from "@mica/protocol";
 import {
 	type ClientHandlers,
 	explainSocketFailure,
@@ -88,125 +88,6 @@ beforeEach(() => {
 
 afterEach(() => {
 	(globalThis as { WebSocket: typeof WebSocket }).WebSocket = originalWebSocket;
-});
-
-function acknowledge(socket: FakeSocket, data: unknown = {}): void {
-	socket.message({ kind: "result", id: JSON.parse(socket.sent.at(-1) ?? "{}").id, data });
-}
-
-test("stops what still runs on the PC when the connection it reports to is gone", async () => {
-	const descriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
-	const settings = { allowed: true, home: "C:\\Home", roots: [] };
-	const cancelled: string[] = [];
-	const runs = new Map<string, (result: unknown) => void>();
-	Object.defineProperty(globalThis, "window", {
-		configurable: true,
-		value: {
-			__micaPc: {
-				state: async () => ({ account: "pc\\owner", settings, grants: [] }),
-				run: ({ requestId }: { requestId: string }) =>
-					new Promise((resolve) => runs.set(requestId, resolve)),
-				cancel: async (requestId: string) => void cancelled.push(requestId),
-			},
-		},
-	});
-	const client = new MicaClient(handlers(), {
-		url: "wss://example.test/ws",
-		credential: "pch_secret",
-	});
-	try {
-		client.connect();
-		const socket = socketAt(0);
-		socket.open();
-		socket.message(hello);
-		socket.message(authenticated);
-		const run = (operation: PcOperation) => {
-			const requestId = crypto.randomUUID();
-			socket.message({
-				kind: "pc-run-request",
-				sessionId: "s1",
-				grantId: crypto.randomUUID(),
-				requestId,
-				operation,
-			});
-			return requestId;
-		};
-		const shell = { op: "shell", command: "npm test", cwd: "C:\\app", timeoutMs: 60_000 } as const;
-		const copyId = crypto.randomUUID();
-		const [done, running] = [run(shell), run(shell)];
-		const opened = run({ op: "copy-open", copyId, path: "C:\\app\\a.exe", size: 1 });
-		runs.get(done)?.({ status: "timeout" });
-		runs.get(opened)?.({ status: "ok", op: "copy-open" });
-		await Bun.sleep(0);
-		socket.close();
-		expect(cancelled).toEqual([running, copyId]);
-	} finally {
-		client.close();
-		if (descriptor) Object.defineProperty(globalThis, "window", descriptor);
-		else Reflect.deleteProperty(globalThis, "window");
-	}
-});
-
-test("registers the PC and streams numbered output before rejecting a malformed native result", async () => {
-	const descriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
-	const local = {
-		account: "pc\\owner",
-		settings: { allowed: true, home: "C:\\Home", roots: [] },
-		grants: [],
-	};
-	Object.defineProperty(globalThis, "window", {
-		configurable: true,
-		value: {
-			__micaPc: {
-				state: async () => local,
-				run: async (_: unknown, output: (text: string) => void) => {
-					output("one");
-					output("");
-					output("two");
-					return { status: "ok" };
-				},
-			},
-		},
-	});
-	const client = new MicaClient(handlers(), {
-		url: "wss://example.test/ws",
-		credential: "pch_secret",
-	});
-	try {
-		client.connect();
-		const socket = socketAt(0);
-		socket.open();
-		socket.message(hello);
-		socket.message(authenticated);
-		await Bun.sleep(0);
-		const commands = () => socket.sent.slice(1).map((text) => JSON.parse(text).payload);
-		expect(commands()).toEqual([{ command: "registerPcHost", ...local }]);
-		acknowledge(socket);
-		const requestId = crypto.randomUUID();
-		socket.message({
-			kind: "pc-run-request",
-			sessionId: "s1",
-			grantId: crypto.randomUUID(),
-			requestId,
-			operation: {
-				op: "shell",
-				command: "Get-Location",
-				cwd: local.settings.home,
-				timeoutMs: 1000,
-			},
-		});
-		await Bun.sleep(0);
-		expect(commands().slice(1)).toEqual([
-			{ command: "pcRunOutput", requestId, seq: 0, chunk: "one" },
-			{ command: "pcRunOutput", requestId, seq: 1, chunk: "two" },
-			{ command: "registerPcCopy" },
-			{ command: "resolvePcRun", requestId, result: { status: "failed" } },
-		]);
-	} finally {
-		client.close();
-		if (descriptor) Object.defineProperty(globalThis, "window", descriptor);
-		else Reflect.deleteProperty(globalThis, "window");
-	}
 });
 
 describe("MicaClient authentication transport", () => {
@@ -307,26 +188,33 @@ describe("MicaClient authentication transport", () => {
 	});
 
 	test("reports a non-hello frame and a version mismatch as protocol failures", () => {
-		const failures: string[] = [];
-		const first = new MicaClient(
-			handlers({ onConnectionFailure: (failure) => failures.push(failure.message) }),
-			{ url: "wss://example.test/ws", credential: "secret", random: () => 0.5 },
-		);
-		first.connect();
-		const firstSocket = socketAt(0);
-		firstSocket.open();
-		firstSocket.message(authenticated);
-		expect(failures[0]).toContain("first server frame");
-
-		const second = new MicaClient(
-			handlers({ onConnectionFailure: (failure) => failures.push(failure.message) }),
-			{ url: "wss://example.test/ws", credential: "secret", random: () => 0.5 },
-		);
-		second.connect();
-		const secondSocket = socketAt(1);
-		secondSocket.open();
-		secondSocket.message({ kind: "hello", protocolVersion: PROTOCOL_VERSION + 1 });
-		expect(failures[1]).toContain("protocol version mismatch");
+		const answer = (index: number, frame: unknown): unknown => {
+			const failures: unknown[] = [];
+			const client = new MicaClient(
+				handlers({ onConnectionFailure: (failure) => failures.push(failure) }),
+				{ url: "wss://example.test/ws", credential: "secret", random: () => 0.5 },
+			);
+			client.connect();
+			const socket = socketAt(index);
+			socket.open();
+			socket.message(frame);
+			return failures[0];
+		};
+		expect(answer(0, authenticated)).toEqual({
+			kind: "protocol",
+			message: "expected hello as the first server frame",
+		});
+		// A later server may say more in its first frame than this client knows.
+		expect(
+			answer(1, { kind: "hello", protocolVersion: PROTOCOL_VERSION + 1, version: "9.0.0" }),
+		).toMatchObject({
+			serverProtocol: PROTOCOL_VERSION + 1,
+			message: expect.stringContaining("This page is older"),
+		});
+		expect(answer(2, { kind: "hello", protocolVersion: PROTOCOL_VERSION - 1 })).toMatchObject({
+			serverProtocol: PROTOCOL_VERSION - 1,
+			message: expect.stringContaining("Update the server"),
+		});
 	});
 
 	test("reports authentication errors and handshake timeout", () => {
@@ -1193,117 +1081,6 @@ describe("MicaClient liveness", () => {
 			expect(FakeSocket.instances).toHaveLength(2);
 			client.close();
 			expect(timers.length).toBeGreaterThan(0);
-		} finally {
-			globals.document = originalDocument;
-			globals.window = originalWindow;
-			restore();
-		}
-	});
-
-	test("a socket this PC runs something over is given up late, and as usual once the result is in", async () => {
-		const { timers, restore } = captureTimers();
-		const globals = globalThis as unknown as { document?: unknown; window?: unknown };
-		const originalDocument = globals.document;
-		const originalWindow = globals.window;
-		const fakeDocument = Object.assign(new EventTarget(), { visibilityState: "visible" });
-		const cancelled: string[] = [];
-		let finish = (_: unknown): void => undefined;
-		globals.document = fakeDocument;
-		globals.window = Object.assign(new EventTarget(), {
-			__micaPc: {
-				state: async () => ({
-					account: "pc\\owner",
-					settings: { allowed: true, home: "C:\\Home", roots: [] },
-					grants: [],
-				}),
-				run: () => new Promise((resolve) => (finish = resolve)),
-				cancel: async (requestId: string) => void cancelled.push(requestId),
-			},
-		});
-		const wake = () => fakeDocument.dispatchEvent(new Event("visibilitychange"));
-		const armed = (delay: number) => timers.filter((timer) => timer.delay === delay).length;
-		const shell = { op: "shell", command: "npm test", cwd: "C:\\app", timeoutMs: 60_000 };
-		const run = (socket: FakeSocket, operation: object = shell) => {
-			const requestId = crypto.randomUUID();
-			socket.message({
-				kind: "pc-run-request",
-				sessionId: "s1",
-				grantId: crypto.randomUUID(),
-				requestId,
-				operation,
-			});
-			return requestId;
-		};
-		try {
-			const client = authenticate();
-			const socket = socketAt(0);
-			await Bun.sleep(0);
-			run(socket);
-
-			/* The window comes back twice during a freeze: one long ping, which the answer ends. */
-			wake();
-			wake();
-			expect([armed(2_500), armed(45_000)]).toEqual([0, 1]);
-			acknowledge(socket);
-			await Bun.sleep(0);
-			lastWithDelay(timers, 45_000).callback();
-			expect(socket.wasClosed).toBe(false);
-
-			/* A request nobody answers gets the same patience. */
-			void client.send({ command: "listSessions" }).catch(() => undefined);
-			lastWithDelay(timers, 12_000).callback();
-			expect([armed(9_000), armed(45_000)]).toEqual([0, 2]);
-			acknowledge(socket);
-			await Bun.sleep(0);
-			expect(cancelled).toEqual([]);
-
-			/* The run counts until the server has its result. */
-			finish({ status: "timeout" });
-			await Bun.sleep(0);
-			expect(socket.sent.at(-1)).toContain("resolvePcRun");
-			acknowledge(socket);
-			await Bun.sleep(0);
-			wake();
-			expect(armed(2_500)).toBe(1);
-			acknowledge(socket);
-			await Bun.sleep(0);
-
-			/* A dead connection is still replaced, and the new one starts without that run. */
-			const lost = run(socket);
-			const finishLost = finish;
-			wake();
-			socket.message({ kind: "global-event", event: { type: "models.updated" } });
-			wake();
-			expect(armed(45_000)).toBe(4);
-			lastWithDelay(timers, 45_000).callback();
-			expect(cancelled).toEqual([lost]);
-			const replacement = socketAt(1);
-			replacement.open();
-			replacement.message(hello);
-			replacement.message(authenticated);
-			wake();
-			expect(armed(2_500)).toBe(2);
-			acknowledge(replacement);
-			await Bun.sleep(0);
-			run(replacement);
-			finishLost({ status: "cancelled" });
-			await Bun.sleep(0);
-			wake();
-			expect(armed(45_000)).toBe(5);
-
-			/* A PC that is done with its part of a copy can wait long for the next one. */
-			finish({ status: "cancelled" });
-			await Bun.sleep(0);
-			acknowledge(replacement);
-			await Bun.sleep(0);
-			run(replacement, { op: "copy-read", path: "C:\\a.exe", offset: 0, length: 9 });
-			finish({ status: "cancelled" });
-			await Bun.sleep(0);
-			acknowledge(replacement);
-			await Bun.sleep(0);
-			wake();
-			expect([armed(2_500), armed(45_000)]).toEqual([2, 6]);
-			client.close();
 		} finally {
 			globals.document = originalDocument;
 			globals.window = originalWindow;

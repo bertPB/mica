@@ -9,6 +9,7 @@ import { type PcOperation, SCREEN_TOOL_NAME, type ScreenDetails } from "@mica/pr
 import { z } from "zod";
 import type { HostToolRegistration, HostToolResult } from "../agent/runner.ts";
 import { ScreenLock, type ScreenUser } from "./screen-lock.ts";
+import { popupOf, popupOperation } from "./screen-popup.ts";
 import {
 	capped,
 	centre,
@@ -22,11 +23,13 @@ import {
 	elementsOf,
 	type Frame,
 	findElement,
+	hasOpenList,
 	intersect,
 	lineOf,
 	oneLine,
 	type Rect,
 	RectSchema,
+	reachesDesktop,
 	short,
 	shows,
 } from "./screen-view.ts";
@@ -212,6 +215,7 @@ type View = {
 	frame: Frame;
 	elements: Element[];
 	menu?: Rect;
+	open?: "menu" | "list";
 };
 
 const POINT = /^(-?\d+)\s*,\s*(-?\d+)$/u;
@@ -231,7 +235,8 @@ class ScreenCall {
 	#view: View | undefined;
 	/** Something was done since `#view` was read. */
 	#stale = true;
-	#menuExpected = false;
+	/** What the last click should open. */
+	#expected: View["open"];
 	#isMinimized = false;
 	#filledAt = 0;
 	readonly notes: string[] = [];
@@ -267,8 +272,8 @@ class ScreenCall {
 		} while (Date.now() < until);
 	}
 
-	async #ask(operation: PcOperation) {
-		const result = await this.#place.run(operation, this.signal);
+	async #ask(operation: PcOperation, signal = this.signal) {
+		const result = await this.#place.run(operation, signal);
 		this.signal.throwIfAborted();
 		if (result.status === "ok") return result;
 		const failed = format(result);
@@ -277,11 +282,11 @@ class ScreenCall {
 
 	/** What the agent wrote goes after `--`, or a text that looks like an option would be one. */
 	async #drive(...args: string[]): Promise<unknown> {
-		const result = await this.#ask({
-			op: "screen-driver",
-			thread: this.#thread,
-			args,
-		});
+		return this.#driveUntil(this.signal, ...args);
+	}
+
+	async #driveUntil(signal: AbortSignal, ...args: string[]): Promise<unknown> {
+		const result = await this.#ask({ op: "screen-driver", thread: this.#thread, args }, signal);
 		if (result.op !== "screen-driver") throw new ScreenProblem("The screen driver did not answer.");
 		let envelope: z.infer<typeof EnvelopeSchema>;
 		try {
@@ -303,9 +308,10 @@ class ScreenCall {
 	/** Everything there is to know about the window now. */
 	async #read(id = this.#window()): Promise<View> {
 		const started = Date.now();
-		const snapshot = async (...more: string[]) =>
+		const snapshot = async (signal = this.signal, ...more: string[]) =>
 			z.object({ tree: DriverNodeSchema, complete: z.boolean().default(true) }).parse(
-				await this.#drive(
+				await this.#driveUntil(
+					signal,
 					"snapshot",
 					"--window-id",
 					id,
@@ -318,9 +324,12 @@ class ScreenCall {
 					...more,
 				),
 			);
+		const noMenu = new AbortController();
 		const whole = async () => {
 			for (let attempt = 1; ; attempt++) {
 				const read = await snapshot();
+				// With an old Windows list open, the driver looks for a menu on the whole desktop for seconds.
+				if (reachesDesktop(read.tree)) noMenu.abort();
 				// An app that is busy changing pages sometimes answers with nothing, not even its own place.
 				if (read.tree.bounds || attempt === 3) return read;
 				await this.#pause(READ_GAP_MS * 5);
@@ -330,27 +339,48 @@ class ScreenCall {
 			this.windows(),
 			whole(),
 			// Most of the time there is none, which the driver reports as an error.
-			snapshot("--surface", "menu").then(
+			snapshot(AbortSignal.any([this.signal, noMenu.signal]), "--surface", "menu").then(
 				({ tree }) => tree,
 				(error): DriverNode | undefined => {
-					if (error instanceof ScreenProblem && error.code) return undefined;
+					if (error instanceof ScreenProblem && (error.code || noMenu.signal.aborted))
+						return undefined;
 					throw error;
 				},
 			),
 		]);
 		const window = windows.find((window) => window.id === id);
 		if (!window) throw new ScreenProblem("The window is closed.", "WINDOW_NOT_FOUND");
+		const slow = Date.now() - started > SLOW_READ_MS;
+		const list =
+			!menu &&
+			!hasOpenList(tree) &&
+			this.#expected !== "menu" &&
+			this.#memory.acted === id &&
+			!windows.some((window) => window.is_focused)
+				? await this.#popup(window.pid, windows)
+				: undefined;
+		const popup = menu ?? list;
+		const elements = elementsOf(`${this.#deviceId} ${id}`, tree, popup, this.#memory.ids);
+		const open = menu ? "menu" : elements.some(({ inMenu }) => inMenu) ? "list" : undefined;
 		const outline = tree.bounds ?? window.bounds;
 		const scale = Math.min(1, MAX_EDGE / Math.max(outline.width, outline.height, 1));
 		return {
 			window,
 			complete,
-			slow: Date.now() - started > SLOW_READ_MS,
+			slow: slow || list !== undefined,
 			outline,
 			frame: { x: outline.x, y: outline.y, scale },
-			elements: elementsOf(`${this.#deviceId} ${id}`, tree, menu, this.#memory.ids),
-			...(menu?.bounds && { menu: menu.bounds }),
+			elements,
+			...(popup?.bounds && { menu: popup.bounds }),
+			...(open && { open }),
 		};
+	}
+
+	/** The list the app has in front, when the driver knows of no window there. */
+	async #popup(pid: number, known: readonly DriverWindow[]): Promise<DriverNode | undefined> {
+		const result = await this.#place.run(popupOperation(pid, known), this.signal);
+		this.signal.throwIfAborted();
+		return result.status === "ok" && result.op === "shell" ? popupOf(result.output) : undefined;
 	}
 
 	#window(): string {
@@ -468,6 +498,7 @@ class ScreenCall {
 
 	/** Takes the mouse and the keyboard, for this call and the ones after it. */
 	async #act(...args: string[]): Promise<void> {
+		this.#expected = undefined;
 		await this.#front();
 		await this.#drive("--headed", ...args);
 		this.#memory.acted = this.#window();
@@ -475,7 +506,10 @@ class ScreenCall {
 	}
 
 	/** Where an element or a position is on the screen. Waits for an element that is on its way. */
-	async #locate(wanted: string, windowId = this.#window()): Promise<{ x: number; y: number }> {
+	async #locate(
+		wanted: string,
+		windowId = this.#window(),
+	): Promise<{ x: number; y: number; role?: string }> {
 		const elsewhere = windowId !== this.#windowId;
 		const read = () => (elsewhere ? this.#read(windowId) : this.#current());
 		const [, x, y] = POINT.exec(wanted) ?? [];
@@ -486,8 +520,8 @@ class ScreenCall {
 				y: Math.round(frame.y + Number(y) / frame.scale),
 			};
 		}
-		const { visible } = await this.#element(wanted, read, true);
-		return centre(visible as Rect);
+		const { visible, role } = await this.#element(wanted, read, true);
+		return { ...centre(visible as Rect), role };
 	}
 
 	/** The element, once it stays in one place. With `mustShow`, only one that can be clicked. */
@@ -502,10 +536,9 @@ class ScreenCall {
 		let scrolled = false;
 		for (;;) {
 			const view = await read();
-			// The menu is still opening, and the window may have a button of the same name.
-			const menuMissing =
-				this.#menuExpected && !view.menu && Date.now() < until - APPEAR_MS + 1_000;
-			const found = menuMissing ? undefined : findElement(view.elements, wanted);
+			// It is still opening, and the window may have a button of the same name.
+			const isMissing = this.#expected && !view.open && Date.now() < until - APPEAR_MS + 1_000;
+			const found = isMissing ? undefined : findElement(view.elements, wanted);
 			if (found && "element" in found) {
 				const { element } = found;
 				if (element.id === wanted && element.name) this.names[wanted] = element.name;
@@ -516,7 +549,7 @@ class ScreenCall {
 						JSON.stringify(previous.visible) === JSON.stringify(element.visible));
 				previous = element;
 				if (still && (element.visible || !mustShow)) {
-					this.#menuExpected = false;
+					this.#expected = undefined;
 					return element;
 				}
 				if (still && !scrolled && element.ref) {
@@ -647,6 +680,7 @@ class ScreenCall {
 
 	/** Puts text where the cursor is. */
 	async #type(typed: string): Promise<void> {
+		this.#expected = undefined;
 		// The field may be opening, as when a file is renamed.
 		const until = Date.now() + 700;
 		let field: Element | undefined;
@@ -703,14 +737,19 @@ class ScreenCall {
 			.filter(Boolean)
 			.flatMap((key) => ["--modifiers", driverKey(key.trim())]);
 		switch (verb) {
-			case "click":
+			case "click": {
 				if (step.background) return this.#background("click", await this.#refOf(step.click ?? ""));
-				return this.#act("mouse-click", await at(step.click ?? ""), ...held);
+				const { x, y, role } = await this.#locate(step.click ?? "");
+				const opens = role === "combobox" && !this.#view?.open;
+				await this.#act("mouse-click", `--xy=${x},${y}`, ...held);
+				if (opens) this.#expected = "list";
+				return;
+			}
 			case "double_click":
 				return this.#act("mouse-click", await at(step.double_click ?? ""), "--count", "2", ...held);
 			case "right_click":
 				await this.#act("mouse-click", await at(step.right_click ?? ""), "--button", "right");
-				this.#menuExpected = true;
+				this.#expected = "menu";
 				return;
 			case "hover":
 				await this.#act("hover", await at(step.hover ?? ""));
@@ -889,21 +928,23 @@ class ScreenCall {
 			return { text: lines.join("\n") };
 		}
 		const view = await this.#current();
-		const { window, complete, elements, frame, outline, menu } = view;
+		const { window, complete, elements, frame, outline, open } = view;
+		const openFirst = (some: Element[]) =>
+			some.toSorted((a, b) => Number(b.inMenu) - Number(a.inMenu));
 		const key = this.#windowKey(window.id);
 		const told = this.#memory.told.get(key);
 		this.#memory.told.set(key, elements);
 		const size = (length: number) => Math.round(length * frame.scale);
 		lines.push(
-			`${titled(window)} ${size(outline.width)}x${size(outline.height)}${window.minimized ? " minimized" : ""}${menu ? ", a menu is open" : ""}`,
+			`${titled(window)} ${size(outline.width)}x${size(outline.height)}${window.minimized ? " minimized" : ""}${open ? `, a ${open} is open` : ""}`,
 		);
 		if (opened.length > 0) lines.push(`Also opened: ${opened.map(titled).join(", ")}`);
 		if (!complete) lines.push("Only a part of it could be read. A picture shows the rest.");
 		const line = (element: Element) => lineOf(element, frame);
 		if (whole || !told) {
 			const wanted = find?.toLowerCase() ?? "";
-			const all = elements.map(line);
-			const found = elements
+			const all = openFirst(elements).map(line);
+			const found = openFirst(elements)
 				.filter(
 					(element) =>
 						element.text.includes(wanted) || line(element).toLowerCase().includes(wanted),
@@ -919,9 +960,9 @@ class ScreenCall {
 		const { added, gone, changed, moved, reordered } = changesBetween(told, elements);
 		const left = gone.filter(({ inMenu }) => !inMenu);
 		const changes = [
-			...changed.map((element) => `changed ${line(element)}`),
-			...added.map((element) => `new ${line(element)}`),
-			...(gone.length > left.length && !menu ? ["The menu closed."] : []),
+			...openFirst(changed).map((element) => `changed ${line(element)}`),
+			...openFirst(added).map((element) => `new ${line(element)}`),
+			...(gone.length > left.length && !open ? ["The menu or list closed."] : []),
 			...(left.length > 8
 				? [`gone ${left.length} elements`]
 				: left.map(({ id, role, name }) => `gone ${id} ${role} ${JSON.stringify(name)}`)),
@@ -1025,7 +1066,7 @@ const PARAMETERS = {
 				type: "object",
 				additionalProperties: false,
 				description:
-					"One action, with the fields that belong to it. An element is an id, its exact name (items of an open menu too), role:name, or x,y.",
+					"One action, with the fields that belong to it. An element is an id, its exact name (items of an open menu or list too), role:name, or x,y.",
 				properties: {
 					click: { type: "string" },
 					double_click: { type: "string" },

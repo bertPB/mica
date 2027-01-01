@@ -1148,6 +1148,23 @@ describe("joining the archived and live halves", () => {
 			1,
 		);
 	});
+
+	test("a result restamped on disk is drawn once, and two that say the same are both drawn", () => {
+		const result = (id: string, timestamp: number, watchId: string): ChatMessage => ({
+			role: "custom",
+			customType: "mica:github-watch-completion",
+			id: id as ChatMessage["id"],
+			index: 0,
+			timestamp,
+			content: [{ type: "text", text: "A watch finished." }],
+			details: { watchId },
+		});
+		const merged = mergeTranscript(
+			[result("compacted:1", 5, "first"), result("compacted:2", 10, "second")],
+			[result("msg:0", 11, "second")],
+		);
+		expect(merged.map(({ id }) => id as string)).toEqual(["compacted:1", "msg:0"]);
+	});
 });
 
 describe("a running compaction", () => {

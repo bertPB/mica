@@ -9,7 +9,7 @@ import {
 	type ToolDefinition,
 	type ToolResultEvent,
 } from "@earendil-works/pi-coding-agent";
-import { COMMAND_DESCRIPTION } from "@mica/protocol";
+import { COMMAND_DESCRIPTION, GITHUB_SIGN_IN_NEEDED, gitHubAsksForSignIn } from "@mica/protocol";
 import { type TObject, Type } from "typebox";
 import { BUN_IN_REPOSITORY } from "./bun-command.ts";
 import { commandCaptureSource } from "./command-capture.ts";
@@ -103,8 +103,16 @@ export class CommandBash {
 		this.#prepared.delete(event.toolCallId);
 		const commandOutput = this.#results.get(event.toolCallId);
 		this.#results.delete(event.toolCallId);
-		if (commandOutput) return { details: { ...(event.details as object), commandOutput } };
-		return undefined;
+		if (!commandOutput) return undefined;
+		const signInNeeded =
+			event.isError &&
+			event.content.some((part) => part.type === "text" && gitHubAsksForSignIn(part.text));
+		return {
+			details: { ...(event.details as object), commandOutput },
+			...(signInNeeded
+				? { content: [...event.content, { type: "text" as const, text: GITHUB_SIGN_IN_NEEDED }] }
+				: {}),
+		};
 	}
 
 	extension(): InlineExtension {

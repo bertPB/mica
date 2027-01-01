@@ -298,7 +298,7 @@ diff --git a/dist/core/sdk.js b/dist/core/sdk.js
 index 0d86c876d5645f3972b50675d3148fb64274f399..a751632767a300c8320507a430a1bfa8521ff8a2 100644
 --- a/dist/core/sdk.js
 +++ b/dist/core/sdk.js
-@@ -1,11 +1,16 @@
+@@ -1,12 +1,17 @@
 +import { createHash } from "node:crypto";
  import { join } from "node:path";
  import { Agent, setDefaultStreamFn } from "@earendil-works/pi-agent-core";
@@ -310,6 +310,7 @@ index 0d86c876d5645f3972b50675d3148fb64274f399..a751632767a300c8320507a430a1bfa8
  import { resolvePath } from "../utils/paths.js";
  import { AgentSession, markRuntimeStreamFunction } from "./agent-session.js";
  import { formatNoModelsAvailableMessage } from "./auth-guidance.js";
+ import { handleBillingResponse } from "./billing.js";
  import { CacheWarmer } from "./cache-warmer.js";
 +import { estimateTokens } from "./compaction/compaction.js";
  import { getClientIdentity } from "./client-identity.js";

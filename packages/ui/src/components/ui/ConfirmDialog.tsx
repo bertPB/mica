@@ -14,6 +14,7 @@ type Question = {
 };
 
 type Props = Question & {
+	children?: ReactNode;
 	onConfirm: () => void | Promise<void>;
 	onClose: () => void;
 };
@@ -28,6 +29,7 @@ export function ConfirmDialog({
 	detail,
 	action,
 	busyAction = action,
+	children,
 	onConfirm,
 	onClose,
 }: Props) {
@@ -70,10 +72,11 @@ export function ConfirmDialog({
 			<header className="dialog__head">
 				<h2 className="dialog__title">{title}</h2>
 			</header>
-			{label || detail || error ? (
+			{label || detail || children || error ? (
 				<div className="dialog__body">
 					{label ? <p className="dialog__label">{label}</p> : null}
 					{detail ? <p>{detail}</p> : null}
+					{children}
 					{error ? <p className="dialog__error">{error}</p> : null}
 				</div>
 			) : null}

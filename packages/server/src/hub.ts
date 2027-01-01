@@ -56,9 +56,9 @@ export type SubscriptionPosition = {
  * is a handful of frames; a reset is a full transcript re-read, and those reach tens of
  * megabytes.
  *
- * 512 was small enough that a paragraph of streamed prose overflowed it: a turn emits
- * roughly one `part.delta` per token, so a few seconds of looking away was a reset.
- * This holds a minute or so of streaming instead.
+ * 512 was small enough that a paragraph of streamed prose overflowed it while a turn
+ * emitted one `part.delta` per token, so a few seconds of looking away was a reset. The
+ * host now joins them to about twelve a second, so this holds some minutes of streaming.
  *
  * A frame count rather than a byte budget, which is the cruder of the two: deltas are
  * tiny and a `message.end` carries a whole message, so the memory this bounds varies by

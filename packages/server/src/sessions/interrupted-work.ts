@@ -6,6 +6,8 @@ import { writeFileAtomically } from "../settings/store.ts";
 
 const record = z.object({
 	turn: z.boolean().default(true),
+	/** The user stopped the agent while messages waited, so those stay where they are. */
+	queueParked: z.boolean().default(false),
 	planning: z.boolean().default(false),
 	helpers: z.array(z.object({ id: z.string(), description: z.string().optional() })),
 	resumes: z.number().int().nonnegative(),
@@ -48,6 +50,7 @@ export class InterruptedWork {
 			previous &&
 			previous.turn === work.turn &&
 			previous.planning === work.planning &&
+			previous.queueParked === work.queueParked &&
 			JSON.stringify(previous.helpers) === JSON.stringify(work.helpers)
 		)
 			return this.#flush();

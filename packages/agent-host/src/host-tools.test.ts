@@ -178,3 +178,20 @@ describe("what a host tool hands back", () => {
 		expect((await running).content).toEqual([{ type: "text", text: "done" }]);
 	});
 });
+
+/* Pi folds oldText and newText into `edits`, which the tool of a PC refused as an unknown field. */
+test("only an edit tool that has edits gets a single replacement folded into them", () => {
+	const given = { path: "a.txt", oldText: "one", newText: "two" };
+	const prepared = (properties: object) =>
+		new HostToolBridge(
+			[{ name: "edit", description: "d", parameters: { type: "object", properties } }],
+			() => undefined,
+		)
+			.definitions()[0]
+			?.prepareArguments?.({ ...given }) ?? given;
+	expect(prepared({ path: {}, oldText: {}, newText: {} })).toEqual(given);
+	expect(prepared({ path: {}, edits: {} })).toEqual({
+		path: "a.txt",
+		edits: [{ oldText: "one", newText: "two" }],
+	} as never);
+});

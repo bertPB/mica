@@ -214,8 +214,6 @@ export type HostDeath = {
 	stderr: string | undefined;
 	/** Sessions that were mid-turn on it, and so are reported as failed. */
 	interruptedSessionKeys: string[];
-	/** Sessions this death put beyond retrying. */
-	quarantinedSessionKeys: string[];
 };
 
 export type HostLease = {
@@ -230,6 +228,8 @@ type HostRecord = {
 	socketPath: string;
 	client: HostClient | undefined;
 	process: HostProcess | undefined;
+	/** The process that is being ended, which can still write to transcripts until it is gone. */
+	ending: Promise<unknown> | undefined;
 	ready: Promise<void> | undefined;
 	dead: boolean;
 	stopping: boolean;
@@ -345,8 +345,6 @@ export class HostPool {
 		}
 		return undefined;
 	}
-	readonly #deathCounts = new Map<string, number>();
-	readonly #quarantined = new Set<string>();
 
 	constructor(options: HostPoolOptions) {
 		this.#agentDir = options.agentDir;
@@ -412,6 +410,18 @@ export class HostPool {
 
 	get hostCount(): number {
 		return this.#hosts.size;
+	}
+
+	/** How long after a host was started again its next death is answered with a refusal. */
+	get restartWindowMs(): number {
+		return this.#restartWindowMs;
+	}
+
+	/** How long until a host that died may be started again. */
+	restartWaitMs(cwd: string): number {
+		const lastRestartAt = this.#hosts.get(cwd)?.lastRestartAt;
+		if (lastRestartAt === undefined) return 0;
+		return Math.max(0, lastRestartAt + this.#restartWindowMs - this.#clock());
 	}
 
 	get maxHosts(): number {
@@ -543,10 +553,6 @@ export class HostPool {
 		sessionKey: string | undefined,
 		stages: AcquireStages,
 	): Promise<HostLease> {
-		if (sessionKey && this.#quarantined.has(this.#sessionKey(cwd, sessionKey))) {
-			throw this.#quarantineError(cwd, sessionKey);
-		}
-
 		/*
 		 * Say which directory is gone, rather than blaming the interpreter.
 		 *
@@ -813,13 +819,6 @@ export class HostPool {
 		record.sessionAliases.set(sessionKey, hostSessionKey);
 	}
 
-	/** Return whether a session is quarantined after repeated host deaths. */
-	isQuarantined(cwd: string, sessionKey: string): boolean {
-		const record = this.#hosts.get(cwd);
-		const hostSessionKey = record?.sessionAliases.get(sessionKey) ?? sessionKey;
-		return this.#quarantined.has(this.#sessionKey(cwd, hostSessionKey));
-	}
-
 	/** Test and diagnostics seam for a host process or transport death. */
 	noteHostDeath(cwd: string, reason = "host process exited", causedSession?: string): void {
 		const record = this.#hosts.get(cwd);
@@ -878,8 +877,7 @@ export class HostPool {
 	async #startOrReattach(record: HostRecord, stages: AcquireStages): Promise<void> {
 		if (record.client && !record.dead) return;
 		if (record.dead) {
-			const lastRestartAt = record.lastRestartAt;
-			if (lastRestartAt !== undefined && this.#clock() - lastRestartAt < this.#restartWindowMs) {
+			if (this.restartWaitMs(record.cwd) > 0) {
 				throw new MicaError(
 					"agent_unavailable",
 					`host for ${record.cwd} restarted too recently; retry later`,
@@ -887,6 +885,8 @@ export class HostPool {
 				);
 			}
 			record.lastRestartAt = this.#clock();
+			await record.ending;
+			this.#requireCurrent(record);
 		}
 
 		let client: HostClient | undefined;
@@ -1335,7 +1335,10 @@ export class HostPool {
 		 * since, which may be the record's replacement, so it is left alone.
 		 */
 		const owned = record.process === process;
-		if (owned) record.process = undefined;
+		if (owned) {
+			record.process = undefined;
+			record.ending = process.exited.catch(() => undefined);
+		}
 		const admission = owned ? this.#admissionConnections.get(record.socketPath) : undefined;
 		if (owned) this.#admissionConnections.delete(record.socketPath);
 		let exited = false;
@@ -1365,24 +1368,13 @@ export class HostPool {
 		record.dead = true;
 		record.client = undefined;
 		const interrupted = [...record.busySessions];
-		const quarantined: string[] = [];
-		for (const sessionKey of record.busySessions) {
-			const key = this.#sessionKey(record.cwd, sessionKey);
-			const deaths = (this.#deathCounts.get(key) ?? 0) + 1;
-			this.#deathCounts.set(key, deaths);
-			if (deaths >= 2) {
-				this.#quarantined.add(key);
-				quarantined.push(sessionKey);
-			}
-		}
 		/*
 		 * Said out loud, at last.
 		 *
 		 * The reason used to end here as `void reason`, and a host death wrote
 		 * nothing anywhere. A socket that closed under a healthy host left only the
 		 * commands that failed afterwards to explain itself, and they say
-		 * "not connected" whatever killed it. Quarantine was invisible in the same
-		 * way: a second death puts a session beyond retrying, silently.
+		 * "not connected" whatever killed it.
 		 */
 		const info = this.#info(record);
 		record.busySessions.clear();
@@ -1411,7 +1403,6 @@ export class HostPool {
 			reason,
 			stderr: record.stderrTail === "" ? undefined : record.stderrTail,
 			interruptedSessionKeys: interrupted,
-			quarantinedSessionKeys: quarantined,
 		});
 	}
 
@@ -1421,6 +1412,7 @@ export class HostPool {
 			socketPath,
 			client: undefined,
 			process: undefined,
+			ending: undefined,
 			ready: undefined,
 			dead: false,
 			stopping: false,
@@ -1443,18 +1435,6 @@ export class HostPool {
 	#requireClient(record: HostRecord): HostClient {
 		if (!record.client || record.dead) throw new Error(`host for ${record.cwd} is unavailable`);
 		return record.client;
-	}
-
-	#sessionKey(cwd: string, sessionKey: string): string {
-		return `${cwd}\u0000${sessionKey}`;
-	}
-
-	#quarantineError(cwd: string, sessionKey: string): MicaError {
-		return new MicaError(
-			"agent_unavailable",
-			`session ${sessionKey} is quarantined after causing repeated host failures in ${cwd}`,
-			{ retryable: false },
-		);
 	}
 
 	#info(record: HostRecord): HostInfo {

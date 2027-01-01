@@ -158,6 +158,10 @@ export type SessionCommand =
 			sessionKey: SessionKey;
 			turnNote?: string;
 			helperNote?: string;
+			/** Whether what waits in the queue goes on too, or stays until a person writes again. */
+			continueQueue?: boolean;
+			/** The agent host died, instead of the server restarting. */
+			crashed?: boolean;
 	  }
 	| {
 			type: "session.deliverGitHubWatch";
@@ -436,8 +440,9 @@ export type ResponseBody =
  * append to it, and a few leave it alone, so asking after every one is the only way to
  * stay in step without keeping a list of which is which. Absent on host-level answers,
  * which have no session. `null` is the root, an empty conversation.
+ * `leafIsNewest` says that nobody moved the branch back from its end.
  */
-export type ResponseData = ResponseBody & { leafId?: string | null };
+export type ResponseData = ResponseBody & { leafId?: string | null; leafIsNewest?: boolean };
 
 /**
  * The response kind each command answers with.

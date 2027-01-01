@@ -4,7 +4,7 @@ import { stat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { finished } from "node:stream/promises";
 import { promisify } from "node:util";
-import { MicaError } from "@mica/protocol";
+import { GITHUB_SIGN_IN_NEEDED, gitHubAsksForSignIn, MicaError } from "@mica/protocol";
 
 const execFileAsync = promisify(execFile);
 export const GIT_MAX_BUFFER = 4 * 1024 * 1024;
@@ -44,8 +44,20 @@ function errorCodeField(error: unknown): string | number | undefined {
 }
 
 export function gitMessage(error: GitCommandError, fallback: string): string {
+	if (gitHubAsksForSignIn(error.stderr)) return GITHUB_SIGN_IN_NEEDED;
 	const detail = error.stderr.trim() || error.message.trim();
 	return detail.length > 0 ? detail : fallback;
+}
+
+export function withGitErrors<T>(fallback: string, run: () => Promise<T>): Promise<T> {
+	return run().catch((error: unknown) => {
+		if (error instanceof GitCommandError) {
+			throw new MicaError("invalid_request", gitMessage(error, fallback), {
+				cause: error,
+			});
+		}
+		throw error;
+	});
 }
 
 export function isNotRepository(error: GitCommandError): boolean {

@@ -60,12 +60,11 @@ export const ClientHandshakeFrameSchema = z.discriminatedUnion("kind", [
 ]);
 export type ClientHandshakeFrame = z.infer<typeof ClientHandshakeFrameSchema>;
 
-export const ServerHelloFrameSchema = z
-	.object({
-		kind: z.literal("hello"),
-		protocolVersion: z.number(),
-	})
-	.strict();
+/** Not strict: an older client has to read the version of a newer server, whatever else that says. */
+export const ServerHelloFrameSchema = z.object({
+	kind: z.literal("hello"),
+	protocolVersion: z.number(),
+});
 export type ServerHelloFrame = z.infer<typeof ServerHelloFrameSchema>;
 
 export const ServerAuthenticatedFrameSchema = z

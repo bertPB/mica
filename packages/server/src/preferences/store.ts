@@ -186,14 +186,18 @@ export class UiPreferencesStore {
 
 	/** Remember the branch a session is on, or forget it once the newest entry is live again. */
 	async setSessionLeaf(sessionId: string, entryId: string | undefined): Promise<void> {
-		await this.#enqueue(async () => {
-			if (this.#sessionLeaves[sessionId] === entryId) return;
-			const next = { ...this.#sessionLeaves };
-			if (entryId === undefined) delete next[sessionId];
-			else next[sessionId] = entryId;
-			await this.#write(this.#hidden, this.#archivedSessionIds, next);
-			this.#sessionLeaves = next;
-		});
+		if (this.#sessionLeaves[sessionId] === entryId) return;
+		const next = { ...this.#sessionLeaves };
+		if (entryId === undefined) delete next[sessionId];
+		else next[sessionId] = entryId;
+		// At once, because a session at its newest entry is read by what is stored here.
+		this.#sessionLeaves = next;
+		await this.#enqueue(() => this.#write(this.#hidden, this.#archivedSessionIds));
+	}
+
+	/** Settles once every change so far is on disk. */
+	flush(): Promise<void> {
+		return this.#writeQueue;
 	}
 
 	#enqueue(operation: () => Promise<void>): Promise<void> {

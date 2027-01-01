@@ -1,10 +1,11 @@
-import type {
-	ExecutionTarget,
-	PcAccess,
-	PcGrantRef,
-	PcHost,
-	PcOperation,
-	PcRunResult,
+import {
+	type ExecutionTarget,
+	MicaError,
+	type PcAccess,
+	type PcGrantRef,
+	type PcHost,
+	type PcOperation,
+	type PcRunResult,
 } from "@mica/protocol";
 
 type Socket = { send(data: string): unknown };
@@ -48,7 +49,7 @@ function unstreamed(
 }
 
 export class PcAccessService {
-	#hosts = new Map<string, { socket: Socket; host: PcHost }>();
+	#hosts = new Map<string, { socket: Socket; host: PcHost; runner: boolean }>();
 	/** Connections of programs that can copy files. Those from before that never say so. */
 	#copying = new WeakSet<Socket>();
 	/** Connections of machines whose screen agents may operate. */
@@ -91,10 +92,17 @@ export class PcAccessService {
 		host: PcHost,
 		reported: PcGrantRef[],
 		targetFor: (sessionId: string) => ExecutionTarget | undefined,
+		/** `mica-runner`, and not a desktop app from before it did this work. */
+		runner = false,
 	) {
-		const previous = this.#hosts.get(host.deviceId)?.socket;
-		if (previous && previous !== socket) this.disconnect(previous);
-		this.#hosts.set(host.deviceId, { socket, host });
+		const previous = this.#hosts.get(host.deviceId);
+		if (previous && previous.socket !== socket) {
+			// They would take the PC from each other and end what runs there.
+			if (previous.runner && !runner)
+				throw new MicaError("invalid_state", "mica-runner already offers this PC");
+			this.disconnect(previous.socket);
+		}
+		this.#hosts.set(host.deviceId, { socket, host, runner });
 		this.#noteScreens();
 		for (const [sessionId, grant] of this.#grants) {
 			if (grant.target.deviceId !== host.deviceId || grant.access !== "granted") continue;
@@ -254,7 +262,7 @@ export class PcAccessService {
 		const entry = this.#hosts.get(target.deviceId);
 		if (!entry)
 			throw new Error(
-				`${target.deviceName} is not connected. mica or mica-runner has to be running on it.`,
+				`${target.deviceName} is not connected. mica-runner has to be running there. Opening the mica app on that PC starts it, if agent sessions are allowed in its settings.`,
 			);
 		if (!entry.host.allowed)
 			throw new Error(`Agent sessions are turned off on ${target.deviceName}.`);
@@ -326,7 +334,7 @@ export class PcAccessService {
 		if (operation.op.startsWith("copy-") && !this.#copying.has(socket))
 			return {
 				status: "error",
-				message: `mica on ${target.deviceName} is too old to copy files. Commands still work there. Ask the user to update it from the current version: build the desktop app again, or mica-runner.exe if that is what runs there. In the agents' VM, that means running Setup-MicaVm.ps1 with the new mica-runner.exe next to it.`,
+				message: `mica on ${target.deviceName} is too old to copy files. Commands still work there. Ask the user to update it: install the current desktop app there, or mica-runner.exe on a PC without the app. In the agents' VM, that means running Setup-MicaVm.ps1 with the new mica-runner.exe next to it.`,
 			};
 		if (operation.op.startsWith("screen-") && !this.#screens.has(socket))
 			return {

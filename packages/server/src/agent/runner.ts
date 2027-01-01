@@ -194,6 +194,7 @@ export class AgentRunner {
 	#selectedModelState: SelectedModelState | undefined;
 	#inFlight: ChatMessage | null = null;
 	#turnActive = false;
+	#stopping = false;
 	#pendingTurns = new Set<PendingTurn>();
 	#pendingTools = new Map<string, PendingTool>();
 	#customTools: HostToolRegistration[];
@@ -247,12 +248,22 @@ export class AgentRunner {
 		);
 	}
 
+	/** Whether what ran was told to stop, and nothing has started since. */
+	get isStopping(): boolean {
+		return this.#stopping;
+	}
+
 	get hasBackgroundWork(): boolean {
 		return !this.#stopped && !this.#dead && sessionHasBackgroundWork(this.#lastState);
 	}
 
 	get hasQueuedMessages(): boolean {
 		return !this.#stopped && !this.#dead && (this.#lastState?.queuedMessageCount ?? 0) > 0;
+	}
+
+	/** Whether the user stopped the agent, so what waits needs a new message from them. */
+	get queueParked(): boolean {
+		return this.hasQueuedMessages && this.#lastState?.queueParked === true;
 	}
 
 	get activeTreeLeafId(): string | null | undefined {
@@ -457,11 +468,12 @@ export class AgentRunner {
 		await this.#host.send<"ok">({ type: "session.notice", text });
 	}
 
-	async resumeInterrupted(turnNote?: string, helperNote?: string) {
+	async resumeInterrupted(
+		options: Omit<Extract<SessionCommandInput, { type: "session.resumeInterrupted" }>, "type">,
+	) {
 		const result = await this.#host.send<"interruptedResume">({
 			type: "session.resumeInterrupted",
-			turnNote,
-			helperNote,
+			...options,
 		});
 		return result.state;
 	}
@@ -629,6 +641,10 @@ export class AgentRunner {
 
 	/** Ends everything, unless `continueQueue` says a person pressed Stop. */
 	async abort(options: { continueQueue?: boolean } = {}): Promise<void> {
+		this.#stopping = true;
+		// Said before the host has done it, so that a turn is not resumed if either process ends now.
+		if (this.#lastState)
+			this.#safeSink({ type: "state", state: this.#stateWithSelectedRoute(this.#lastState) });
 		this.#abortPendingTools();
 		this.#handoffs.clear();
 		try {
@@ -942,9 +958,12 @@ export class AgentRunner {
 			 * Every session answer says which branch the child is reading. Taken from the
 			 * answer rather than worked out from the command, because the same command can
 			 * append, move, or leave the branch alone. A command that fails never gets
-			 * here, so a rejected one cannot move what we believe.
+			 * here, so a rejected one cannot move what we believe. The newest entry
+			 * is not kept by name: the session grows past it, and reopened there after a
+			 * crash it would lose what came after.
 			 */
-			if ("leafId" in result) this.#setActiveTreeLeaf(result.leafId);
+			if ("leafId" in result)
+				this.#setActiveTreeLeaf(result.leafIsNewest ? undefined : result.leafId);
 			return result;
 		});
 	}
@@ -970,6 +989,7 @@ export class AgentRunner {
 				return;
 			case "agent.start":
 			case "turn.start":
+				if (event.type === "agent.start") this.#stopping = false;
 				this.#turnActive = true;
 				/*
 				 * A turn appends, and an append puts the child back on the newest entry.
@@ -1328,16 +1348,7 @@ export class AgentRunner {
 		this.#handoffs.clear();
 		this.#removeHostListeners();
 		this.#options.diagnostics?.error("agent.host.dead", { reason });
-		this.#safeSink({ type: "agent.end" });
-		this.#safeSink({ type: "turn.end" });
-		this.#safeSink({
-			type: "session.error",
-			error: {
-				code: "agent_unavailable",
-				message: `the agent host stopped: ${reason}. Sending a message starts a fresh one.`,
-				retryable: true,
-			},
-		});
+		// Whether this ends the turn is for the owner to say, who may go on with it in a new host.
 		this.#onDied?.(this, reason);
 	}
 

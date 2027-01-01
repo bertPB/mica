@@ -29,13 +29,20 @@ futures-util = { version = "0.3", features = ["sink"] }
 # Only used to ask a server what is wrong when the page cannot see it. Tauri already
 # compiles reqwest, so this adds a TLS backend and little else. `native-tls` uses the
 # system store, which means a certificate the machine already trusts works here too.
-reqwest = { version = "0.13", default-features = false, features = ["native-tls"] }
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "system-proxy"] }
+# What signs a release and checks it here is Tauri's: a minisign signature, in base64.
+minisign-verify = "0.2"
+base64 = "0.22"
+sha2 = "0.10"
+semver = { version = "1", features = ["serde"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
 tauri-plugin-single-instance = { version = "2.4.3", features = ["deep-link"] }
 
 [target.'cfg(windows)'.dependencies]
 tauri-plugin-decorum = "=1.1.1"
+# The version Tauri has. Its notifications cannot name what a click opens once the app has ended.
+windows = { version = "0.61", features = ["Data_Xml_Dom", "Networking_Connectivity", "UI_Notifications", "Win32_System_Registry", "Win32_UI_WindowsAndMessaging"] }
 
 # A desktop build with debug symbols is large and slow to start. Keep release lean.
 [profile.release]

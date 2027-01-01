@@ -257,6 +257,8 @@ export const SessionStateSchema = z.object({
 	queuedMessageCount: z.int().nonnegative(),
 	/** The waiting messages, in the order the agent takes them. Absent on older hosts. */
 	queuedMessages: z.array(QueuedMessageSchema).optional(),
+	/** The user stopped the agent, so what waits needs a new message from them to go on. */
+	queueParked: z.boolean().optional(),
 	contextUsage: ContextUsageSchema.optional(),
 	/**
 	 * The session's plan, when the session has one.

@@ -246,6 +246,17 @@ type Entry = {
 	title?: string;
 };
 
+/** Work that was cut off and goes on by itself, from the cut until its turn runs again. */
+type Recovery = {
+	/** What ended the host. Without it the server itself restarted. */
+	died?: string;
+	/** Runs until the next attempt. */
+	timer?: ReturnType<typeof setTimeout>;
+	cancelled?: boolean;
+	/** What the dead agent still held in the browser. */
+	released?: Promise<void> | undefined;
+};
+
 type RunnerHandoff = {
 	executionSessionId: string;
 	executionSessionPath: string;
@@ -262,6 +273,8 @@ function projectOptions(
 		: { project };
 }
 
+/** How often work that was cut off goes on by itself before it is left to the user. */
+const MAX_RESUMES = 2;
 const DEFAULT_IDLE_TIMEOUT_MS = 15 * 60_000;
 const IDLE_SWEEP_MS = 15_000;
 /**
@@ -363,6 +376,8 @@ export class SessionSupervisor {
 	#queues = new Map<string, Promise<unknown>>();
 	#operationQueues = new Map<string, Promise<unknown>>();
 	#workspaceContinuations = new Map<string, { cancelled: boolean }>();
+	#recoveries = new Map<string, Recovery>();
+	#stopped = false;
 	#clock: () => number;
 	#counter = 0;
 	#idleTimeoutMs: number;
@@ -414,9 +429,6 @@ export class SessionSupervisor {
 						reason: death.reason,
 						sessionKeys: host.sessionKeys,
 						interruptedSessionKeys: death.interruptedSessionKeys,
-						...(death.quarantinedSessionKeys.length > 0
-							? { quarantinedSessionKeys: death.quarantinedSessionKeys }
-							: {}),
 						...(death.stderr !== undefined ? { stderr: death.stderr } : {}),
 					}),
 				/*
@@ -574,12 +586,22 @@ export class SessionSupervisor {
 	}
 
 	isBusy(sessionId: string): boolean {
-		return this.#operationQueues.has(sessionId) || this.#isWorking(this.#entries.get(sessionId));
+		return (
+			this.#operationQueues.has(sessionId) ||
+			this.#recoveries.has(sessionId) ||
+			this.#isWorking(this.#entries.get(sessionId))
+		);
+	}
+
+	/** Whether it was cut off and will go on by itself, though no agent may run right now. */
+	isRecovering(sessionId: string): boolean {
+		return this.#recoveries.has(sessionId);
 	}
 
 	/**
-	 * Whether stopping the host would lose something. What waits after a full stop lives only
-	 * there, until the user sends or removes it, or archives the conversation.
+	 * Whether stopping the host would take something away. What waits after a full stop is on
+	 * disk, but only an open agent shows it, until the user sends or removes it, or archives
+	 * the conversation.
 	 */
 	#needsHost(sessionId: string): boolean {
 		return (
@@ -636,11 +658,12 @@ export class SessionSupervisor {
 		}
 	}
 
-	/** Session ids whose attached children are currently in an agent turn. */
+	/** Session ids that are in an agent turn, or were cut off and go on by themselves. */
 	streamingSessionIds(): string[] {
-		return [...this.#entries]
+		const working = [...this.#entries]
 			.filter(([, entry]) => entry.busy || entry.runner.isStreaming)
 			.map(([sessionId]) => sessionId);
+		return [...new Set([...working, ...this.#recoveries.keys()])];
 	}
 
 	/**
@@ -808,49 +831,164 @@ export class SessionSupervisor {
 		if (runner && runner.experience !== "chat") await runner.notice(text);
 	}
 
-	async resumeInterrupted(sessionId: string, snapshot: InterruptedRecord): Promise<void> {
-		const store = this.#options.interruptedWork;
-		if (!store) return;
-		await this.withSessionOperation(sessionId, async () => {
-			if (store.get(sessionId) !== snapshot) return;
-			if (snapshot.resumes >= 2) {
-				this.#options.diagnostics?.warn("session.restart_resume.limit", { sessionId });
-				return store.delete(sessionId);
-			}
-			try {
-				let runner = this.get(sessionId);
-				if (!runner) {
-					const summary = await this.#options.store.find(sessionId);
-					if (!summary || summary.experience === "chat") return store.delete(sessionId);
-				}
-				if (runner?.experience === "chat") return store.delete(sessionId);
-				if (snapshot.planning) await this.#setPlanModeNow(sessionId, "plan", {});
-				runner ??= await this.attach(sessionId);
-				if (!store.get(sessionId)) return;
-				this.assertCommandAllowed(sessionId, runner);
-				this.touch(sessionId);
-				const helpers = snapshot.helpers.map(({ id, description }) =>
-					description ? `${id} (${description})` : id,
-				);
-				const turnNote = snapshot.turn
-					? "Mica restarted while you were working, so your turn was cut off. The last tool call may or may not have finished: check its effect before repeating it, then continue where you left off."
-					: undefined;
-				const helperNote = helpers.length
-					? `These background helpers were stopped by a mica restart and will not report back: ${helpers.join(", ")}. Restart any you still need.`
-					: undefined;
-				const attempt = store.get(sessionId);
-				const outcome = await runner.resumeInterrupted(turnNote, helperNote);
-				if (outcome === "resumed") await store.noteResume(sessionId);
-				else if (outcome === "finished" && store.get(sessionId) === attempt)
-					await store.delete(sessionId);
-			} catch (error) {
-				if (error instanceof MicaError && error.code === "session_not_found") {
-					await store.delete(sessionId);
-					return;
-				}
-				throw error;
-			}
+	/**
+	 * Go on with work that a restart of the server cut off, or the death of its host.
+	 *
+	 * The record counts the attempts. Work that ends its host every time is thereby left to the
+	 * user after two of them, and the second one waits, because a host that has just been
+	 * started again is not started a third time at once.
+	 */
+	async resumeInterrupted(
+		sessionId: string,
+		snapshot: InterruptedRecord,
+		{ died, released, waitMs = 0 }: Pick<Recovery, "died" | "released"> & { waitMs?: number } = {},
+	): Promise<void> {
+		if (!this.#options.interruptedWork || this.#stopped) return;
+		clearTimeout(this.#recoveries.get(sessionId)?.timer);
+		const recovery: Recovery = { ...(died === undefined ? {} : { died }), released };
+		this.#recoveries.set(sessionId, recovery);
+		if (died !== undefined && waitMs > 0 && snapshot.resumes < MAX_RESUMES)
+			this.#resumeLater(sessionId, recovery, died, waitMs);
+		else await this.#resumeNow(sessionId, snapshot, recovery);
+	}
+
+	#resumeLater(
+		sessionId: string,
+		recovery: Recovery,
+		reason: string,
+		waitMs = this.#pool.restartWindowMs,
+	): void {
+		this.#options.onSessionEvent(sessionId, {
+			type: "extension.notice",
+			level: "warning",
+			message: `The agent stopped unexpectedly: ${reason}. It continues by itself in ${Math.ceil(waitMs / 1000)} seconds.`,
 		});
+		recovery.timer = setTimeout(() => {
+			recovery.timer = undefined;
+			const snapshot = this.#options.interruptedWork?.get(sessionId);
+			if (snapshot) void this.#resumeNow(sessionId, snapshot, recovery);
+			else this.#recoveries.delete(sessionId);
+		}, waitMs);
+	}
+
+	async #resumeNow(
+		sessionId: string,
+		snapshot: InterruptedRecord,
+		recovery: Recovery,
+	): Promise<void> {
+		try {
+			await this.withSessionOperation(sessionId, () =>
+				this.#attemptResume(sessionId, snapshot, recovery),
+			);
+		} catch (error) {
+			// The host died during the attempt, and that has started a recovery of its own.
+			if (this.#recoveries.get(sessionId) !== recovery) return;
+			const reason = error instanceof Error ? error.message : String(error);
+			this.#options.diagnostics?.warn("session.resume.failed", { sessionId, reason });
+			const record = this.#options.interruptedWork?.get(sessionId);
+			if (recovery.cancelled) await this.#endRecovery(sessionId);
+			else if (
+				record &&
+				record.resumes < MAX_RESUMES &&
+				!this.#stopped &&
+				(!(error instanceof MicaError) || error.retryable)
+			)
+				this.#resumeLater(sessionId, recovery, reason);
+			else await this.#giveUp(sessionId, reason);
+		} finally {
+			if (this.#recoveries.get(sessionId) === recovery && !recovery.timer)
+				this.#recoveries.delete(sessionId);
+		}
+	}
+
+	async #attemptResume(
+		sessionId: string,
+		snapshot: InterruptedRecord,
+		recovery: Recovery,
+	): Promise<void> {
+		const store = this.#options.interruptedWork;
+		if (!store || store.get(sessionId) !== snapshot) return;
+		const { died } = recovery;
+		if (recovery.cancelled || this.#options.archivedSessionIds?.().includes(sessionId))
+			return this.#endRecovery(sessionId);
+		if (snapshot.resumes >= MAX_RESUMES) return this.#giveUp(sessionId, died ?? "mica restarted");
+		let runner = this.get(sessionId);
+		const found = runner ?? (await this.#options.store.find(sessionId));
+		if (!found && died !== undefined)
+			return this.#giveUp(sessionId, `${died}, and this session was never saved`);
+		if (!found || found.experience === "chat") return store.delete(sessionId);
+		// Before the attempt, because the host can also die while it opens the session.
+		await store.noteResume(sessionId).catch(() => this.#resumeWriteFailed(sessionId));
+		const attempt = store.get(sessionId);
+		await recovery.released;
+		if (snapshot.planning) await this.#setPlanModeNow(sessionId, "plan", {});
+		runner ??= await this.attach(sessionId);
+		if (recovery.cancelled) return this.#endRecovery(sessionId);
+		if (!store.get(sessionId)) return;
+		this.assertCommandAllowed(sessionId, runner);
+		this.touch(sessionId);
+		// A browser still shows the half answer that died, under the number of the next message.
+		if (died !== undefined)
+			this.#options.onSessionEvent(sessionId, {
+				type: "transcript.reset",
+				reason: "session-switch",
+			});
+		const cause =
+			died === undefined
+				? "Mica restarted"
+				: `The process you run in stopped unexpectedly (${died})`;
+		const turnNote = snapshot.turn
+			? `${cause} while you were working, so your turn was cut off. The last tool call may or may not have finished: check its effect before repeating it, then continue where you left off.${died === undefined ? "" : " If what you ran can have caused this, for example by using too much memory, do it in another way."}`
+			: undefined;
+		const helpers = snapshot.helpers.map(({ id, description }) =>
+			description ? `${id} (${description})` : id,
+		);
+		const helperNote = helpers.length
+			? `These background helpers were stopped ${died === undefined ? "by a mica restart" : "because the process they ran in ended"} and will not report back: ${helpers.join(", ")}. Restart any you still need.`
+			: undefined;
+		const outcome = await runner.resumeInterrupted({
+			...(turnNote ? { turnNote } : {}),
+			...(helperNote ? { helperNote } : {}),
+			continueQueue: !snapshot.queueParked,
+			...(died === undefined ? {} : { crashed: true }),
+		});
+		if (outcome === "finished" && store.get(sessionId) === attempt)
+			await this.#endRecovery(sessionId);
+	}
+
+	/** Nothing goes on. The turn counted as running until now, so say that it is over. */
+	async #endRecovery(sessionId: string): Promise<void> {
+		this.#options.onSessionEvent(sessionId, { type: "agent.end" });
+		this.#options.onSessionEvent(sessionId, { type: "turn.end" });
+		this.#announceActivity(sessionId, false);
+		await this.#options.interruptedWork
+			?.delete(sessionId)
+			.catch(() => this.#resumeWriteFailed(sessionId));
+	}
+
+	async #giveUp(sessionId: string, reason: string): Promise<void> {
+		this.#options.diagnostics?.warn("session.resume.gave_up", { sessionId, reason });
+		const message = `The work was cut off and could not go on by itself: ${reason}. Sending a message starts a fresh agent.`;
+		this.#reportError(sessionId, message);
+		await this.#endRecovery(sessionId);
+		if (!this.#entries.has(sessionId))
+			this.#announce({
+				type: "session.attachment",
+				sessionId,
+				attachment: "failed",
+				reason: message,
+			});
+	}
+
+	#reportError(sessionId: string, message: string): void {
+		this.#options.onSessionEvent(sessionId, {
+			type: "session.error",
+			error: { code: "agent_unavailable", message, retryable: true },
+		});
+	}
+
+	#resumeWriteFailed(sessionId: string): void {
+		this.#options.diagnostics?.warn("session.restart_resume.write_failed", { sessionId });
 	}
 
 	async deliverGitHubWatch(
@@ -915,6 +1053,12 @@ export class SessionSupervisor {
 	 * Serialized per session, so two callers cannot attach the same one at once.
 	 */
 	async attach(sessionId: string): Promise<AgentRunner> {
+		if (this.#recoveries.get(sessionId)?.timer)
+			throw new MicaError(
+				"agent_unavailable",
+				"The agent stopped unexpectedly. It continues by itself in a moment.",
+				{ retryable: true },
+			);
 		return this.#enqueue(sessionId, () => this.#attachNow(sessionId));
 	}
 
@@ -1140,7 +1284,19 @@ export class SessionSupervisor {
 		return switched;
 	}
 
-	cancelWorkspaceContinuation(sessionId: string): boolean {
+	/** Hold back a turn that would go on by itself, while no agent is there to be stopped. */
+	cancelContinuation(sessionId: string): boolean {
+		const recovery = this.#recoveries.get(sessionId);
+		if (recovery) {
+			recovery.cancelled = true;
+			if (recovery.timer) {
+				clearTimeout(recovery.timer);
+				this.#recoveries.delete(sessionId);
+				void this.#endRecovery(sessionId);
+				return true;
+			}
+			return this.get(sessionId) === null;
+		}
 		const continuation = this.#workspaceContinuations.get(sessionId);
 		if (!continuation) return false;
 		continuation.cancelled = true;
@@ -2124,9 +2280,33 @@ export class SessionSupervisor {
 		const entry = this.#entries.get(sessionId);
 		if (!entry || entry.runner !== runner) return;
 
-		void this.#options.interruptedWork?.delete(sessionId).catch(() => {
-			this.#options.diagnostics?.warn("session.restart_resume.write_failed", { sessionId });
-		});
+		// What was at work goes on in a new host, so nothing here says that its turn is over.
+		const cutOff = runner.isStopping ? undefined : this.#options.interruptedWork?.get(sessionId);
+		if (cutOff && !this.#stopped) {
+			this.#options.diagnostics?.error("session.child.dead", { sessionId, reason, resumes: true });
+			this.#settleTurn(entry);
+			this.#options.approvals.denyAllFor(sessionId, "denied: the agent host went away");
+			this.#options.asks.cancelAllFor(sessionId, "the agent host went away");
+			this.#entries.delete(sessionId);
+			const waitMs =
+				cutOff.resumes > 0 ? this.#pool.restartWindowMs : this.#pool.restartWaitMs(entry.cwd);
+			const released = this.#options.browser?.releaseSession(sessionId).catch(() => undefined);
+			await Promise.all([
+				this.#pool.releaseSession(entry.cwd, entry.hostSessionKey),
+				this.resumeInterrupted(sessionId, cutOff, { died: reason, released, waitMs }),
+			]);
+			return;
+		}
+
+		this.#onSessionEvent(entry, { type: "agent.end" });
+		this.#onSessionEvent(entry, { type: "turn.end" });
+		this.#reportError(
+			sessionId,
+			`The agent stopped: ${reason}. Sending a message starts a fresh agent.`,
+		);
+		void this.#options.interruptedWork
+			?.delete(sessionId)
+			.catch(() => this.#resumeWriteFailed(sessionId));
 		this.#pendingDeaths.set(sessionId, runner);
 		this.#entries.delete(sessionId);
 		await this.#options.browser?.releaseSession(sessionId);
@@ -2359,14 +2539,8 @@ export class SessionSupervisor {
 				 */
 				void this.#noteRevertAnchor(sessionId, entry.runner);
 			} else if (event.type === "agent.end") {
-				entry.busy = false;
-				this.#screens.lock.release(sessionId);
-				this.#pool.markBusy(entry.cwd, entry.hostSessionKey, this.#needsHost(sessionId));
-				entry.lastUsedAt = this.#clock();
+				this.#settleTurn(entry);
 				this.#announceActivity(sessionId, false);
-				entry.settlement = this.#finishRevertCheckpoint(sessionId, entry.cwd).then((checkpoint) => {
-					this.#options.turns?.noteTurnEnd(sessionId, entry.cwd, entry.runner, checkpoint);
-				});
 			} else if (event.type === "files.status") {
 				this.#recordFileStatuses(sessionId, event);
 			} else if (event.type === "tool.end" || event.type === "message.end") {
@@ -2377,10 +2551,11 @@ export class SessionSupervisor {
 				 */
 				this.#options.turns?.noteHelperSpend(sessionId, event);
 			}
-			const store = this.#options.interruptedWork;
+			const { interruptedWork: store } = this.#options;
+			const { runner } = entry;
 			if (
 				store &&
-				entry.runner.experience !== "chat" &&
+				runner.experience !== "chat" &&
 				(event.type === "agent.start" || event.type === "agent.end" || event.type === "state")
 			) {
 				if (event.type === "state" && event.state.backgroundAgentIds !== undefined) {
@@ -2393,11 +2568,15 @@ export class SessionSupervisor {
 							state.workflowRuns?.[id]?.name,
 					}));
 				}
-				const turn = entry.busy || (event.type === "state" && event.state.isStreaming);
-				const inFlight = turn || entry.lastBackgroundWork === true;
+				const turn =
+					!runner.isStopping && (entry.busy || (event.type === "state" && event.state.isStreaming));
+				const { queueParked } = runner;
+				const inFlight =
+					turn || entry.lastBackgroundWork === true || (runner.hasQueuedMessages && !queueParked);
 				const write = inFlight
 					? store.set(sessionId, {
 							turn,
+							queueParked,
 							planning: this.#options.plan.isPlanning(sessionId),
 							helpers: entry.interruptedHelpers ?? [],
 						})
@@ -2405,9 +2584,7 @@ export class SessionSupervisor {
 						? store.delete(sessionId)
 						: undefined;
 				entry.trackedInterruptedWork = inFlight;
-				void write?.catch(() =>
-					this.#options.diagnostics?.warn("session.restart_resume.write_failed", { sessionId }),
-				);
+				void write?.catch(() => this.#resumeWriteFailed(sessionId));
 			}
 		}
 		this.#options.onSessionEvent(sessionId, event);
@@ -2424,6 +2601,17 @@ export class SessionSupervisor {
 		if (current && (event.type === "turn.end" || event.type === "agent.end")) {
 			this.#clearDeletedStatuses(sessionId);
 		}
+	}
+
+	#settleTurn(entry: Entry): void {
+		const { sessionId, cwd } = entry;
+		entry.busy = false;
+		this.#screens.lock.release(sessionId);
+		this.#pool.markBusy(cwd, entry.hostSessionKey, this.#needsHost(sessionId));
+		entry.lastUsedAt = this.#clock();
+		entry.settlement = this.#finishRevertCheckpoint(sessionId, cwd).then((checkpoint) => {
+			this.#options.turns?.noteTurnEnd(sessionId, cwd, entry.runner, checkpoint);
+		});
 	}
 
 	/**
@@ -2939,6 +3127,9 @@ export class SessionSupervisor {
 	 * its runner stops lets the pool terminate a host only once it is empty.
 	 */
 	async stopAll(): Promise<void> {
+		this.#stopped = true;
+		for (const { timer } of this.#recoveries.values()) clearTimeout(timer);
+		this.#recoveries.clear();
 		const entries = [...this.#entries.entries()];
 		this.#entries.clear();
 		for (const [sessionId] of entries) {

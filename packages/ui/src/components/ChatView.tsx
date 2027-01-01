@@ -946,12 +946,16 @@ export function ChatView({
 		setOutgoingAtOpen({ sessionId, keys: new Set(outgoing.map(outgoingKey)) });
 	}
 
-	/* Establish history as the baseline; only a later, newest assistant block enters. */
-	const [seenAssistantMessages, setSeenAssistantMessages] = useState<{
-		sessionId: string | null;
-		ready: boolean;
-		ids: Set<string>;
-	}>({ sessionId, ready: false, ids: new Set() });
+	/*
+	 * Establish history as the baseline; only a later, newest assistant block enters.
+	 *
+	 * A ref, because a block asks only as it mounts. As state it was set again after every
+	 * event of a run, and once fifty events waited on a busy page React took that for an
+	 * endless loop and threw in the middle of applying one.
+	 */
+	const seenMessages = useRef<{ sessionId: string | null; ids: Set<string> } | null>(null);
+	const isNewHere = (id: string): boolean =>
+		seenMessages.current?.sessionId === sessionId && !seenMessages.current.ids.has(id);
 	let latestAssistantId: string | undefined;
 	for (let index = items.length - 1; index >= 0; index -= 1) {
 		const item = items[index];
@@ -966,20 +970,13 @@ export function ChatView({
 		break;
 	}
 	useEffect(() => {
-		setSeenAssistantMessages((current) => {
-			if (!historyLoaded) {
-				if (current.sessionId === sessionId && !current.ready && current.ids.size === 0)
-					return current;
-				return { sessionId, ready: false, ids: new Set() };
-			}
-			if (current.sessionId !== sessionId || !current.ready) {
-				return { sessionId, ready: true, ids: new Set(messages.map((message) => message.id)) };
-			}
-			const ids = new Set(current.ids);
-			for (const message of messages) ids.add(message.id);
-			if (ids.size === current.ids.size) return current;
-			return { sessionId, ready: true, ids };
-		});
+		if (!historyLoaded) {
+			seenMessages.current = null;
+			return;
+		}
+		if (seenMessages.current?.sessionId !== sessionId)
+			seenMessages.current = { sessionId, ids: new Set() };
+		for (const message of messages) seenMessages.current.ids.add(message.id);
 	}, [historyLoaded, messages, sessionId]);
 
 	/*
@@ -1347,9 +1344,7 @@ export function ChatView({
 						historyLoaded &&
 						timeline.streaming &&
 						latestAssistantId === message.id &&
-						seenAssistantMessages.sessionId === sessionId &&
-						seenAssistantMessages.ready &&
-						!seenAssistantMessages.ids.has(message.id)
+						isNewHere(message.id)
 					}
 					highlighted={flashedMessageId === message.id || found}
 				/>
@@ -1391,13 +1386,7 @@ export function ChatView({
 							(searchOpen && callIds.some((id) => id === navigationCallId)) ||
 							foldOpenStateForCallIds(foldOpenChoices, callIds) === true
 						}
-						entering={
-							historyLoaded &&
-							live &&
-							seenAssistantMessages.sessionId === sessionId &&
-							seenAssistantMessages.ready &&
-							calls.some(({ message }) => !seenAssistantMessages.ids.has(message.id))
-						}
+						entering={historyLoaded && live && calls.some(({ message }) => isNewHere(message.id))}
 						onOpenStateChange={onFoldOpenStateChange}
 					/>
 				) : null}

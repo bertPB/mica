@@ -59,7 +59,7 @@ every credential on the state volume: your provider logins, the `gh` token if yo
 mounted one, the gcloud refresh token if you signed in. Pairing a device is the same act
 as giving somebody a shell in the container as that account.
 
-There is no read-only device. The one exception is a machine that runs
+There is no read-only device. The one exception is
 [`mica-runner`](desktop.md#mica-runner-a-pc-without-the-app): once it has connected, its device
 can offer that machine to agents and nothing else.
 
@@ -664,6 +664,15 @@ token instead. Put `GH_TOKEN` in a `.env` file next to `docker-compose.yml` and 
 the repositories you want touched. For pushing or opening PRs, grant Contents and
 Pull requests write access as needed. `gh` reads `GH_TOKEN` on its own.
 
+### From Settings, until the container is recreated
+
+Settings > General > GitHub signs the container in without a terminal. `gh` keeps that
+login in `~/.config/gh`, which is not on a volume, so it is lost when the container is
+recreated, as an upgrade does. A restart keeps it. For a login that stays, mount one as
+below or set `GH_TOKEN`. Settings then shows the account and offers no sign-in or
+sign-out, because the next start would undo it, and signing out would end the login on
+the host too.
+
 ### Doing it
 
 Everything here goes in your `.env` beside `docker-compose.yml`, or in your deploy tool's
@@ -677,7 +686,9 @@ GIT_AUTHOR_EMAIL=you@example.com
 ```
 
 The two `GIT_AUTHOR_` variables matter on their own. Without them a commit inside the
-container fails with "Author identity unknown", whatever you do about tokens.
+container fails with "Author identity unknown", whatever you do about tokens. Settings >
+General can set the name and email address too, but only until the container is recreated,
+because `~/.gitconfig` is not on a volume.
 
 Then recreate the container, because a changed mount needs more than a restart:
 
@@ -700,8 +711,12 @@ The entrypoint copies your file to a private one inside the container and points
 the copy, so `gh` can do as it likes and your own file is never written to. It also runs
 `gh auth setup-git`, which is what lets `git push` authenticate.
 
-Three things to know:
+Four things to know:
 
+- **The login must not expire.** Newer versions of `gh` make logins that expire and are
+  replaced at every renewal. The host and the container would each renew their own copy,
+  and the other one would stop working. Sign in on the host with
+  `gh auth login --no-expiring`.
 - **The copy happens at start.** Sign in again on the server and the container keeps the old
   token until you restart it.
 - **The token has to be in the file.** `gh` can keep it in a system keyring instead, and

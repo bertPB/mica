@@ -26,10 +26,12 @@
     transition-duration: var(--motion-leave), var(--motion-pane);
   }
 
+  /* Places the nav, which also stays when the window is narrowed while Settings is open. */
+  .chat-shell {
+    position: relative;
+  }
+
   @media (min-width: 761px) {
-    .chat-shell {
-      position: relative;
-    }
     /* The mark stays put; the nav takes the place of what is under it. */
     .frame-session-sidebar > .chat-shell__sidebar > :not(.chat-sidebar__brand) {
       transition:

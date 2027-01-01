@@ -105,12 +105,14 @@ const exited = (exitCode: number | null): PcRunResult => ({
 });
 
 /** One run of the server on the state under `root`. */
-async function server(root: string, desktop: Desktop) {
+async function server(root: string, desktop: Desktop, clock = Date.now) {
 	const delivered: GitHubWatch[] = [];
+	const session = { reachable: true };
 	const updates: ServiceInfo[] = [];
 	const access = new PcAccessService(() => {});
 	const services = new ServiceManager({
 		stateDir: root,
+		clock,
 		portSweepMs: 0,
 		stopGraceMs: 20,
 		outputFlushMs: 1,
@@ -127,6 +129,7 @@ async function server(root: string, desktop: Desktop) {
 		},
 		changed: () => {},
 		deliver: async (_, watch) => {
+			if (!session.reachable) return "deferred";
 			delivered.push(watch);
 			return "settled";
 		},
@@ -175,14 +178,14 @@ async function server(root: string, desktop: Desktop) {
 		const detail = watch.detail?.startsWith("{") ? JSON.parse(watch.detail) : watch.detail;
 		return { status: watch.status, detail };
 	};
-	return { access, services, watches, delivered, updates, tools, call, start, wake, stop };
+	return { access, services, session, watches, delivered, updates, tools, call, start, wake, stop };
 }
 
-async function setup() {
+async function setup(clock?: () => number) {
 	const root = await mkdtemp(join(tmpdir(), "mica-pc-jobs-"));
 	cleanup.push(() => rm(root, { recursive: true, force: true }));
 	const desktop = new Desktop();
-	const opened = await server(root, desktop);
+	const opened = await server(root, desktop, clock);
 	const disconnect = desktop.connect(opened.access);
 	return { ...opened, root, desktop, disconnect };
 }
@@ -361,6 +364,48 @@ test("a job still running when the server stops is cancelled on the PC and never
 		detail: expect.stringContaining("mica restart while it ran on DESK. The outcome is unknown"),
 	});
 	expect(services.get(id)?.status).toBe("interrupted");
+});
+
+test("a silent job on the PC wakes its session and goes on", async () => {
+	let now = Date.now();
+	const { desktop, services, delivered, start } = await setup(() => now);
+	const { id } = await start();
+	now += 9 * 60_000;
+	desktop.output(id, "slow2 passed\r\n");
+	await until(() => services.get(id)?.output !== "");
+	now += 9 * 60_000;
+	await Bun.sleep(60);
+	expect(delivered).toEqual([]);
+	now += 60_000;
+	await until(() => delivered.length === 1);
+	await Bun.sleep(60);
+	expect(delivered).toMatchObject([
+		{ label: "build", silent: { serviceId: id, since: now - 600_000 }, detail: "slow2 passed" },
+	]);
+	expect(desktop.runs.has(id)).toBe(true);
+	desktop.finish(id, exited(0));
+	await until(() => delivered.length === 2);
+	expect(delivered[1]).toMatchObject({ id, status: "passed" });
+});
+
+test("after a server restart a job that was silent is only reported as cut off", async () => {
+	let now = Date.now();
+	const { root, desktop, session, watches, start, stop, delivered } = await setup(() => now);
+	await start();
+	session.reachable = false;
+	now += 10 * 60_000;
+	const stored = () => Bun.file(join(root, "watches.json")).text();
+	for (let i = 0; i < 100 && !(await stored()).includes('"silence"'); i++) await Bun.sleep(5);
+	await watches.stop();
+	expect(await stored()).toContain('"silence"');
+	await stop();
+	expect(delivered).toEqual([]);
+	const { wake } = await server(root, desktop, () => now);
+	expect(await wake()).toMatchObject({
+		status: "failed",
+		detail: expect.stringContaining("mica restart while it ran on DESK"),
+	});
+	expect(await stored()).not.toContain('"silence"');
 });
 
 test("access that ends takes the job along, and a wake-up does not bring it back", async () => {

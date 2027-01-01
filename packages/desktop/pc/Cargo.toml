@@ -1,14 +1,14 @@
 [package]
 name = "mica-pc"
 version = "0.0.0"
-description = "Runs agent sessions' operations on this Windows PC, for the desktop app and mica-runner"
+description = "What agent sessions' tools do on this Windows PC, for mica-runner"
 edition = "2021"
 rust-version = "1.82"
 publish = false
 workspace = "../runner"
 
 [features]
-# Operating the screen. Only for `mica-runner`: the desktop app must never have it.
+# Operating the screen. Only for `mica-runner`.
 screen = ["dep:image"]
 
 [dependencies]
@@ -20,4 +20,4 @@ sha2 = "0.10"
 url = "2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Security", "Win32_System_Com", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Environment", "Win32_System_JobObjects", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Controls", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Security", "Win32_System_Com", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Environment", "Win32_System_JobObjects", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Controls", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }

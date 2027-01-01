@@ -1,0 +1,244 @@
+/* Setting up a server on this PC: what it adds to the card of the connection screen. */
+@layer components {
+  .local-setup__body {
+    display: grid;
+    gap: 14px;
+    margin-top: 8px;
+  }
+
+  .local-setup__choices {
+    display: grid;
+    gap: 8px;
+    margin: 4px 0;
+  }
+
+  .local-setup__choice {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 14px;
+    border: 0;
+    border-radius: var(--radius);
+    padding: 13px 14px;
+    background: var(--select-ground);
+    color: var(--text-secondary);
+    font: 400 var(--type-small) / 1.5 var(--font-chrome);
+    text-align: left;
+    cursor: pointer;
+    transition: background-color var(--motion-fast) var(--ease-enter);
+  }
+
+  .local-setup__choice:hover:not(:disabled) {
+    background: var(--layer);
+  }
+
+  .local-setup__choice:disabled {
+    cursor: default;
+  }
+
+  .local-setup__choice:disabled:not([data-busy]) {
+    opacity: 0.55;
+  }
+
+  .local-setup__choice > svg {
+    width: 20px;
+    height: 20px;
+    flex: none;
+    color: var(--text-muted);
+  }
+
+  .local-setup__choice > svg:last-child {
+    width: 13px;
+    height: 13px;
+  }
+
+  .local-setup__choice > span:not(.status-dot) {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .local-setup__choice b {
+    display: block;
+    color: var(--ink);
+    font: 500 var(--type-body) / 1.4 var(--font-chrome);
+  }
+
+  .local-setup__text {
+    margin: 0;
+    color: var(--text-secondary);
+    font: 400 var(--type-small) / 1.5 var(--font-chrome);
+    overflow-wrap: anywhere;
+  }
+
+  .local-setup__question {
+    display: grid;
+    gap: 4px;
+  }
+
+  .local-setup__question > h2 {
+    margin: 0;
+    color: var(--ink);
+    font: 500 var(--type-body) / 1.4 var(--font-chrome);
+  }
+
+  .local-setup__question > p {
+    margin: -3px 0 2px;
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.5 var(--font-chrome);
+  }
+
+  .local-setup__question .ask-card__option {
+    width: calc(100% + 20px);
+    margin-inline: -10px;
+    gap: 12px;
+    border-radius: var(--radius);
+    padding: 8px 10px;
+    font-size: var(--type-small);
+    text-align: left;
+  }
+
+  .local-setup__question .ask-card__option-label {
+    font-size: var(--type-body);
+    font-weight: 500;
+  }
+
+  .local-setup__facts {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    font: 400 var(--type-small) / 1.5 var(--font-chrome);
+  }
+
+  .local-setup__facts > div {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .local-setup__facts[data-line] {
+    display: flex;
+    gap: 18px;
+  }
+
+  .local-setup__facts[data-line] > div {
+    display: flex;
+    gap: 8px;
+  }
+
+  .local-setup__facts dt {
+    color: var(--text-muted);
+  }
+
+  .local-setup__facts dd {
+    margin: 0;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .local-setup__checkbox .checkbox {
+    width: calc(100% + 20px);
+    margin-inline: -10px;
+  }
+
+  .local-setup__checkbox .checkbox__label {
+    color: var(--ink);
+  }
+
+  .local-setup__checkbox .local-setup__text {
+    padding-left: 23px;
+    color: var(--text-muted);
+  }
+
+  .local-setup__foot {
+    display: flex;
+    min-height: 32px;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 2px;
+  }
+
+  .local-setup__foot > :first-child {
+    min-width: 0;
+    margin-right: auto;
+  }
+
+  .local-setup__foot > .btn[data-variant="dismiss"]:first-child {
+    margin-left: -12px;
+  }
+
+  .local-setup__steps {
+    display: grid;
+    margin-block: 2px;
+  }
+
+  .local-setup__step {
+    display: grid;
+    min-height: 36px;
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 11px;
+    color: var(--text-muted);
+    font: 400 var(--type-body) / 1.4 var(--font-chrome);
+  }
+
+  .local-setup__step[data-now] {
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  .local-setup__step > i {
+    display: grid;
+    height: 16px;
+    place-items: center;
+  }
+
+  .local-setup__step > i > svg {
+    width: 15px;
+    height: 15px;
+    color: var(--success);
+  }
+
+  .local-setup__step > em {
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.4 var(--font-chrome);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .local-setup__step:has(.local-setup__meter) {
+    padding-top: 9px;
+  }
+
+  .local-setup__meter {
+    height: 6px;
+    grid-column: 2 / -1;
+    margin-bottom: 10px;
+  }
+
+  .local-setup__meter > span {
+    background: var(--facet) 0 0 / 210px 100%;
+  }
+
+  .local-setup__log {
+    position: relative;
+  }
+
+  .local-setup__log > div {
+    max-height: 118px;
+    overflow: auto;
+    border-radius: var(--radius);
+    padding: 11px 42px 11px 13px;
+    background: var(--well);
+    color: var(--text-secondary);
+    font: 400 var(--type-meta) / 1.55 var(--font-machine);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .local-setup__log .icon-btn {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+  }
+}

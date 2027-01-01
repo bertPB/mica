@@ -16,6 +16,9 @@ class Desktop {
 	windows: DriverWindow[] = [];
 	trees = new Map<string, DriverNode[]>();
 	menu: DriverNode[] | undefined;
+	/** A list that has the focus and that only Windows itself knows of. */
+	popup: DriverNode[] | undefined;
+	popupReads = 0;
 	react: (call: string[]) => void = () => {};
 	/** What the driver says instead, for a call that fails. */
 	fail: (call: string[]) => { code: string; message: string } | undefined = () => undefined;
@@ -67,6 +70,12 @@ class Desktop {
 		if (operation.op === "screen-start") {
 			this.react(["start", operation.path, ...operation.args, JSON.stringify(operation.env)]);
 			return { status: "ok", op: "screen-start" };
+		}
+		if (operation.op === "shell") {
+			this.popupReads++;
+			const tree = { role: "window", bounds: rect(300, 300, 100, 60), children: this.popup };
+			const output = this.popup ? JSON.stringify(tree) : "";
+			return { status: "ok", op: "shell", exitCode: 0, output, truncated: false, durationMs: 1 };
 		}
 		if (operation.op !== "screen-driver") throw new Error(operation.op);
 		const { args } = operation;
@@ -216,6 +225,48 @@ test("runs a whole sequence with real input and says only what changed", async (
 		"type -- @s1:field c.txt",
 		"--headed press -- return",
 	]);
+});
+
+test("a list that the driver leaves out is read from Windows, only while it is open", async () => {
+	const { desktop, a } = setup();
+	const box = (name: string) => row(name, 0, { role: "combobox", states: ["collapsed"] });
+	const children = [box("Stable"), row("Nightly", 4, { role: "button" })];
+	desktop.open("w-1", "Files", children);
+	const [window] = desktop.windows;
+	if (!window) throw new Error();
+	await a({ window: "Files" });
+	await a({ steps: [{ click: "button:Nightly" }] });
+	expect(desktop.popupReads).toBe(0);
+	desktop.react = (call) => {
+		if (call.includes("--xy=250,210")) {
+			window.is_focused = false;
+			desktop.popup = ["Stable", "Nightly"].flatMap((name, index) =>
+				["listitem", "text"].map((role) => ({
+					role,
+					name,
+					bounds: rect(300, 300 + index * 30, 100, 30),
+				})),
+			);
+		}
+		if (call.includes("--xy=350,345")) {
+			window.is_focused = true;
+			desktop.popup = undefined;
+			children[0] = box("Nightly");
+		}
+	};
+	expect((await a({ steps: [{ click: "combobox:Stable" }] })).output).toBe(
+		[
+			'w-1 "Files" app.exe 800x600, a list is open',
+			'new e3 option "Stable" 250,215',
+			'new e4 option "Nightly" 250,245',
+		].join("\n"),
+	);
+	desktop.calls = [];
+	const { output } = await a({ steps: [{ click: "Nightly" }] });
+	expect(desktop.actions).toEqual(["--headed mouse-click --xy=350,345"]);
+	expect(output).toBe(
+		'w-1 "Files" app.exe 800x600\nchanged e1 combobox "Nightly" 150,110 collapsed\nThe menu or list closed.',
+	);
 });
 
 test("stops at the step that fails and says what was done", async () => {

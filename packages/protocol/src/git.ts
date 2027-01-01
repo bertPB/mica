@@ -75,6 +75,15 @@ export const GitCommitResultSchema = z.object({
 });
 export type GitCommitResult = z.infer<typeof GitCommitResultSchema>;
 
+/** The name and email address git puts on commits made on the server. */
+export const GitIdentitySchema = z.object({
+	name: z.string().optional(),
+	email: z.string().optional(),
+	/** The server's environment decides them, so they cannot be set. */
+	fixed: z.boolean(),
+});
+export type GitIdentity = z.infer<typeof GitIdentitySchema>;
+
 /**
  * The outcome of a push.
  *

@@ -68,7 +68,8 @@
   }
 
   .desktop-header__brand > *,
-  .desktop-header__pc-work > span {
+  .desktop-header__pc-work > span,
+  .desktop-header__update > span {
     pointer-events: none;
   }
 
@@ -118,6 +119,16 @@
   .desktop-header__pc-work > .btn {
     flex: none;
     margin-left: 3px;
+  }
+
+  .desktop-header__update {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+    color: var(--ink);
+    font: 500 var(--type-small) / 1.2 var(--font-chrome);
+    white-space: nowrap;
   }
 
   .desktop-header__drag-space {

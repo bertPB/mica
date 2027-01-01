@@ -7,6 +7,7 @@ import { AskStepGlyph, CaretDownGlyph, CheckGlyph, DismissGlyph, ServicesGlyph }
 import { Markdown } from "./Markdown.tsx";
 import { ThreadLine } from "./ProjectThreads.tsx";
 import { TranscriptDetails } from "./TranscriptDetails.tsx";
+import { watchFailed } from "./WatchRow.tsx";
 import { WorkRow } from "./WorkRow.tsx";
 
 type OpenRun = ((run: SubagentRun) => void) | undefined;
@@ -132,6 +133,30 @@ export function NoticeView({
 					onOpen={run && onOpenSubagent && (() => onOpenSubagent(run))}
 				>
 					{notice.verdict}
+				</WorkRow>
+			);
+		}
+		case "watch": {
+			const { label, status, job } = notice.watch;
+			if (notice.silentMinutes !== undefined)
+				return (
+					<WorkRow
+						glyph={<AskStepGlyph size={15} />}
+						label={`Job silent for ${notice.silentMinutes} minutes`}
+						tone="waiting"
+					>
+						{label}
+					</WorkRow>
+				);
+			const failed = watchFailed(notice.watch);
+			const outcome = status === "passed" ? "finished" : status.replace("_", " ");
+			return (
+				<WorkRow
+					glyph={status === "passed" ? <CheckGlyph size={14} /> : <DismissGlyph size={14} />}
+					label={`${job ? "Job" : "Watch"} ${outcome}`}
+					tone={failed ? "failed" : undefined}
+				>
+					{label}
 				</WorkRow>
 			);
 		}

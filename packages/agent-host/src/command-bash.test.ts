@@ -10,6 +10,7 @@ import {
 	SettingsManager,
 	type ToolResultEvent,
 } from "@earendil-works/pi-coding-agent";
+import { GITHUB_SIGN_IN_NEEDED } from "@mica/protocol";
 import { CommandBash, commandOutputMode } from "./command-bash.ts";
 import { commandCaptureSource } from "./command-capture.ts";
 import { captureControl } from "./command-capture-control.ts";
@@ -278,6 +279,21 @@ test("failed commands preserve exit code, stderr, and a readable raw log", async
 		bash.result({ toolCallId: "failure", details: undefined } as ToolResultEvent)?.details
 			.commandOutput.rawLogPath,
 	).toBe(log);
+});
+
+test("a command that failed for want of a GitHub login names where to sign in", async () => {
+	const { bash } = await fixture("off");
+	const run = async (id: string, text: string) => {
+		const command = `echo "${text}"; exit 128`;
+		const result = await bash.tool().execute(id, { command }, undefined, undefined, context);
+		return bash.result({ ...result, toolCallId: id } as unknown as ToolResultEvent)?.content;
+	};
+	const clone = "fatal: could not read Username for 'https://github.com': No such device";
+	expect((await run("clone", clone))?.at(-1)).toEqual({
+		type: "text",
+		text: GITHUB_SIGN_IN_NEEDED,
+	});
+	expect(await run("other", clone.replace("github.com", "git.example"))).toBeUndefined();
 });
 
 test("off retains native bounding while raw log is complete", async () => {
