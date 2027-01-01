@@ -1,0 +1,19 @@
+#!/bin/sh
+set -e
+
+# A newer or older version takes over in every account where mica runs. That waits until dpkg and apt
+# are done: they may have been started in a terminal of mica or by one of its agents, and would be
+# cut off in the middle. Only a service of the system outlives that.
+if [ "$1" = configure ] && [ -n "$2" ] && [ -d /run/systemd/system ]; then
+	last=$PPID
+	pid=$PPID
+	while [ "${pid:-1}" -gt 1 ]; do
+		case $(cat "/proc/$pid/comm") in dpkg | apt | apt-get) last=$pid ;; esac
+		pid=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$pid/status")
+	done
+	# shellcheck disable=SC2016
+	systemd-run --quiet --collect --no-block sh -c '
+		tail --pid="$1" -f /dev/null
+		/usr/lib/mica/each-account daemon-reload
+		/usr/lib/mica/each-account try-restart mica.service' mica "$last" || true
+fi

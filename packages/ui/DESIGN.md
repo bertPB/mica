@@ -952,6 +952,9 @@ with Now, Trend and Spend. A figure from 80% takes `--live-readable`. A partial 
 - **An update** is offered in the title strip and in Settings > This app, in words and with one
   outline button, once it is downloaded. While it runs the whole window is the card with the
   steps, and a failure is that card with what helps.
+- **A newer version for a server from the Linux package** is offered above the foot of the
+  sidebar, because a browser has no title strip, and in Settings > This server with the command
+  that installs it.
 - **Devices** is a modal: the pairing code in mono in a well with the time it has left, then
   the paired devices as rows. Revoking another device does not ask; revoking this one does.
   A device that can only offer its machine to agents says "Own machine only" next to its name.

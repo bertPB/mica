@@ -1,0 +1,3 @@
+#!/bin/sh
+# Without the settings for Bun in the folder where this is run, which can be any repository.
+exec /usr/lib/mica/bin/bun --config=/dev/null --no-env-file /usr/lib/mica/packages/cli/src/mica-command.ts "$@"

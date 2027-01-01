@@ -4,6 +4,7 @@
  * the Rust crates of the app and of mica-runner.
  *
  *   bun licences.ts <file>
+ *   bun licences.ts <file> --page-only   without the crates, for the package for Linux
  */
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -71,12 +72,14 @@ function addCrates(manifest: string, platform: string): void {
 	}
 }
 
-const [target] = process.argv.slice(2);
+const [target, pageOnly] = process.argv.slice(2);
 if (!target) throw new Error("usage: bun licences.ts <file>");
 addPackages(join(REPO, "packages", "ui"));
-const platform = run("rustc", "--print", "host-tuple");
-for (const program of ["src-tauri", "runner"])
-	addCrates(join(DESKTOP, program, "Cargo.toml"), platform);
+if (!pageOnly) {
+	const platform = run("rustc", "--print", "host-tuple");
+	for (const program of ["src-tauri", "runner"])
+		addCrates(join(DESKTOP, program, "Cargo.toml"), platform);
+}
 
 const extra = read(join(DESKTOP, EXTRA));
 const covered = new Set(
@@ -99,7 +102,9 @@ if (missing.length > 0)
 
 const own = ["LICENSE", "NOTICE", "LICENSE-OpenChamber"].map((file) => read(join(REPO, file)));
 const others = [...texts].map(([text, names]) => `${[...names].sort().join("\n")}\n\n${text}`);
-const intro = `mica, and the libraries in the desktop app and mica-runner. Their source is at
+const intro = pageOnly
+	? "mica, and the libraries in its page. Their source is at https://www.npmjs.com/package/<name>."
+	: `mica, and the libraries in the desktop app and mica-runner. Their source is at
 https://www.npmjs.com/package/<name> and https://crates.io/crates/<name>.`;
 writeFileSync(target, `${[intro, ...own, extra, ...others.sort()].join(SECTION)}\n`);
 console.log(`licences of ${libraries.size} libraries in ${target}`);

@@ -1,6 +1,13 @@
 import { z } from "zod";
 import { ThreadReportSchema } from "./projects.ts";
 
+/** About a server that was installed from a package, which its user updates himself. */
+export const ServerUpdateSchema = z.object({
+	version: z.string(),
+	newer: z.object({ version: z.string(), url: z.string(), command: z.string() }).optional(),
+});
+export type ServerUpdate = z.infer<typeof ServerUpdateSchema>;
+
 /** Where GitHub takes the one-time code of a sign-in. */
 export const GITHUB_DEVICE_URL = "https://github.com/login/device";
 

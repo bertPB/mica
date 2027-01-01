@@ -5,6 +5,7 @@ import { createMicaServer, deviceAuthDbPath } from "@mica/server";
 import { DeviceAuthStore } from "@mica/server/auth";
 import { serveStaticAsset } from "@mica/ui/static-assets";
 import { ArgError, HELP, parseServeArgs } from "./args.ts";
+import { UI_ROOT, VERSION } from "./installation.ts";
 import {
 	agentDirFor,
 	browserUrlFor,
@@ -13,12 +14,10 @@ import {
 	formatPairingNotice,
 	serverStateDirFor,
 	startBootstrapPairing,
-	UI_ROOT,
 } from "./server-main.ts";
+import { NEEDS_A_PERSON, portForAccount, startProblem, systemdNotifier } from "./service.ts";
 
 export { browserUrlFor } from "./server-main.ts";
-
-const VERSION = "0.0.0";
 
 /**
  * The `mica` binary.
@@ -77,6 +76,8 @@ if (import.meta.main) {
 			`the UI has not been built.\n\n  bun run build\n\nExpected: ${join(UI_ROOT, "index.html")}`,
 		);
 	}
+	const notify = await systemdNotifier();
+	if (notify) args.port ??= portForAccount(process.getuid?.() ?? 0);
 	const serverStateDir = serverStateDirFor(args.stateDir);
 	const agentDir = agentDirFor(args.piAgentDir);
 	const sessionsRoot = args.sessionsRoot ?? join(agentDir, "sessions");
@@ -99,7 +100,14 @@ if (import.meta.main) {
 			log: (message) => say(message),
 			diagnostics,
 		}),
-	);
+	).catch(async (error) => {
+		if (!notify) throw error;
+		console.error(error);
+		const problem = await startProblem(error, args.port ?? 0);
+		if (problem) await notify(`--status=${problem}`);
+		process.exit(problem ? NEEDS_A_PERSON : 1);
+	});
+	await notify?.("--ready", `--status=${browserUrlFor(bindHost, server.port) ?? server.url}`);
 
 	/*
 	 * The URL goes to stdout on its own line, so it can be piped or captured. Everything
@@ -110,7 +118,9 @@ if (import.meta.main) {
 	say(`  sessions:  ${sessionsRoot}`);
 	say(`  host agent dir: ${agentDir}`);
 	say(`  state dir:     ${serverStateDir}`);
-	const stopBootstrapPairing = args.open ? undefined : startBootstrapPairing(serverStateDir, say);
+	// What a service prints is kept in a log.
+	const stopBootstrapPairing =
+		args.open || notify ? undefined : startBootstrapPairing(serverStateDir, say);
 	if (args.host && args.host !== "127.0.0.1" && args.host !== "localhost") {
 		say(
 			`\n  Bound to ${args.host}, so the API is reachable from your network. Browser\n` +

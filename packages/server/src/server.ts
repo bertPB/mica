@@ -61,6 +61,7 @@ import { UiPreferencesStore, uiPreferencesPath } from "./preferences/store.ts";
 import { Projects } from "./projects/manager.ts";
 import { ProjectStore } from "./projects/store.ts";
 import { coordinatorToolsFor } from "./projects/tools.ts";
+import { type InstalledRelease, ReleaseWatch } from "./release-watch.ts";
 import { ServiceManager } from "./services/manager.ts";
 import { ServiceDefinitionStore } from "./services/store.ts";
 import type { HostPool } from "./sessions/host-pool.ts";
@@ -71,6 +72,7 @@ import { SessionStore } from "./sessions/store.ts";
 import { SessionSupervisor } from "./sessions/supervisor.ts";
 import { readDefaultModel, readModelRoles } from "./settings/model-roles.ts";
 import { adoptLegacySettings, SettingsStore } from "./settings/store.ts";
+import { lockState } from "./state-lock.ts";
 import { TerminalManager } from "./terminal/manager.ts";
 import type { TerminalProcessFactory } from "./terminal/pty.ts";
 import { AUTH_FRAME_LIMIT, PreviewTunnel, type TunnelSocketData } from "./tunnel.ts";
@@ -167,6 +169,8 @@ export type ServerOptions = {
 	/** Reuse a host pool supplied by a caller, primarily focused tests. */
 	hostPool?: HostPool;
 	githubClient?: GitHubIntegration["client"];
+	/** Only for a server that was installed from the package of a release. */
+	release?: InstalledRelease;
 };
 
 export type MicaServer = {
@@ -496,6 +500,7 @@ export async function createMicaServer(options: ServerOptions): Promise<MicaServ
 	 * credentials, conversations. This server owns `serverStateDir`: preferences,
 	 * settings, usage, the device database, browser profiles, the scan cache.
 	 */
+	const unlockState = lockState(serverStateDir);
 	// Opening the auth database is part of startup: failures must prevent listening.
 	const auth = new DeviceAuthStore(options.authDbPath);
 	const preferences = new UiPreferencesStore(uiPreferencesPath(serverStateDir));
@@ -782,6 +787,12 @@ export async function createMicaServer(options: ServerOptions): Promise<MicaServ
 	const githubLogins = new GitHubLogins((login) =>
 		hub.broadcastGlobalEvent({ type: "github.login.changed", login }),
 	);
+	const releaseWatch =
+		options.release &&
+		new ReleaseWatch(options.release, (update) =>
+			hub.broadcastGlobalEvent({ type: "server.update.changed", update }),
+		);
+	void releaseWatch?.check();
 	const github: GitHubIntegration = {
 		client: githubClient,
 		watches: githubWatches,
@@ -1012,6 +1023,7 @@ export async function createMicaServer(options: ServerOptions): Promise<MicaServ
 		services,
 		github,
 		githubLogins,
+		releaseWatch,
 		terminals,
 		browser,
 		browserSockets,
@@ -1607,6 +1619,7 @@ export async function createMicaServer(options: ServerOptions): Promise<MicaServ
 			await projects.stop();
 			await githubWatches.stop();
 			await githubLogins.stop();
+			releaseWatch?.stop();
 			tunnel.stop();
 			await services.stopAll();
 			stopLoopWatch?.();
@@ -1649,6 +1662,7 @@ export async function createMicaServer(options: ServerOptions): Promise<MicaServ
 			await auth.saved();
 			auth.close();
 			await marketplaceStopped;
+			unlockState();
 		},
 	};
 }

@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+	if grep -q '/mica\.service' /proc/self/cgroup; then
+		echo "This runs inside mica, which ends with its removal. Remove it from another terminal." >&2
+		exit 1
+	fi
+	/usr/lib/mica/each-account stop mica.service
+fi

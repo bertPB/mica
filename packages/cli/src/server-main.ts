@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join } from "node:path";
 import {
 	createDiagnosticLogger,
 	createFileSink,
@@ -12,12 +12,7 @@ import {
 } from "@mica/server";
 import { DeviceAuthStore } from "@mica/server/auth";
 import { ArgError, parseServeArgs, type ServeArgs } from "./args.ts";
-
-const VERSION = "0.0.0";
-
-/** Repo root, from `packages/cli/src/server-main.ts`. */
-export const ROOT = resolve(dirname(new URL(import.meta.url).pathname), "..", "..", "..");
-export const UI_ROOT = join(ROOT, "packages", "ui", "dist");
+import { installedRelease, VERSION } from "./installation.ts";
 
 export type ServerOptionOverrides = {
 	onNotice?: (message: string) => void;
@@ -63,7 +58,9 @@ export function buildServerOptions(
 ): ServerOptions {
 	const agentDir = agentDirFor(args.piAgentDir);
 	const serverStateDir = serverStateDirFor(args.stateDir);
+	const release = installedRelease();
 	const options: ServerOptions = {
+		...(release ? { release } : {}),
 		agentDir,
 		serverStateDir,
 		// Left absent unless asked for, so the server derives it from the agent dir.

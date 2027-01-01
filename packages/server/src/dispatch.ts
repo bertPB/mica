@@ -91,6 +91,7 @@ import type { PcAccessService } from "./pc/access.ts";
 import type { PlanCoordinator } from "./plan/coordinator.ts";
 import type { UiPreferencesStore } from "./preferences/store.ts";
 import type { Projects } from "./projects/manager.ts";
+import type { ReleaseWatch } from "./release-watch.ts";
 import type { ServiceManager } from "./services/manager.ts";
 import { readServiceLogs } from "./services/tools.ts";
 import {
@@ -124,6 +125,7 @@ import {
 	createWorktree,
 	deleteBranch,
 	deleteWorktree,
+	isSameRepository,
 	listCheckouts,
 	listWorkspace,
 	moveMainCheckout,
@@ -156,6 +158,7 @@ export type DispatchContext = {
 	projects?: Projects;
 	github?: GitHubIntegration;
 	githubLogins?: GitHubLogins;
+	releaseWatch?: ReleaseWatch | undefined;
 	terminals?: TerminalManager;
 	browser?: BrowserTabRegistry;
 	artifacts?: ArtifactStore;
@@ -1378,7 +1381,10 @@ export async function dispatch(command: ClientCommand, ctx: DispatchContext): Pr
 					throw new MicaError("invalid_request", "repoRoot must be an absolute path");
 				}
 				const checkout = await validateWorktreeTarget(command.repoRoot, cwd);
-				if (command.repositoryId !== undefined && checkout.repositoryId !== command.repositoryId) {
+				if (
+					command.repositoryId !== undefined &&
+					!isSameRepository(checkout.repositoryId, command.repositoryId)
+				) {
 					throw new MicaError("invalid_request", "target belongs to a different repository");
 				}
 				cwd = checkout.cwd;
@@ -1442,6 +1448,9 @@ export async function dispatch(command: ClientCommand, ctx: DispatchContext): Pr
 
 		case "setGitIdentity":
 			return setGitIdentity(command);
+
+		case "getServerUpdate":
+			return ctx.releaseWatch?.status() ?? null;
 
 		case "getGitHubLogin":
 			return requireGitHubLogins(ctx).status();

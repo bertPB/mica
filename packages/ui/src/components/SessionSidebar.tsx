@@ -63,6 +63,7 @@ import {
 	SessionFolderGlyph,
 	SettingsGlyph,
 } from "./icons.tsx";
+import { ServerUpdateOffer } from "./ServerUpdate.tsx";
 import { FolderMenu, RepositoryMenu } from "./session-sidebar/menus.tsx";
 import {
 	PlainGroup,
@@ -1432,6 +1433,7 @@ export const SessionSidebar = memo(function SessionSidebar({
 				) : null}
 			</Reflow>
 
+			<ServerUpdateOffer onShow={onOpenSettings} />
 			{phone ? (
 				newSession
 			) : (

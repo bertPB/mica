@@ -11,7 +11,7 @@
  * the life of the session rather than per tool call.
  */
 import { addAbortListener } from "node:events";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { BrowserEvent, BrowserInputEvent, BrowserTabInfo } from "@mica/protocol";
@@ -170,6 +170,13 @@ const CHROMIUM_CANDIDATES = [
 ];
 
 /**
+ * Ubuntu's `chromium-browser` is a small script that starts a snap. A snap cannot open the hidden
+ * folder that holds the profiles.
+ */
+const startsSnap = (path: string): boolean =>
+	statSync(path).size < 64 * 1024 && readFileSync(path, "utf8").includes("/snap/bin/");
+
+/**
  * Find a browser, or say plainly that there is none.
  *
  * Playwright normally downloads its own build. This server drives whatever Chromium
@@ -186,10 +193,11 @@ export function resolveChromium(explicit?: string): string {
 			`browser binary not found at ${candidate} on the mica server host. Set MICA_CHROMIUM in the server process to a Chromium or Chrome executable.`,
 		);
 	}
-	for (const candidate of CHROMIUM_CANDIDATES) if (existsSync(candidate)) return candidate;
+	for (const candidate of CHROMIUM_CANDIDATES)
+		if (existsSync(candidate) && !startsSnap(candidate)) return candidate;
 	throw new MicaError(
 		"invalid_state",
-		`no Chromium or Chrome found on the mica server host. Looked in: ${CHROMIUM_CANDIDATES.join(", ")}. Set MICA_CHROMIUM in the server process to override.`,
+		`no usable Chromium or Chrome found on the mica server host. Looked in: ${CHROMIUM_CANDIDATES.join(", ")}. On Debian, install the package chromium. On Ubuntu, install Google Chrome from https://www.google.com/chrome, because Chromium from Ubuntu is a snap, which cannot be used here. Or set MICA_CHROMIUM in the server process.`,
 	);
 }
 

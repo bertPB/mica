@@ -19,6 +19,7 @@ export {
 	watchEventLoop,
 } from "./logging.ts";
 export { PlanCoordinator, type PlanCoordinatorOptions } from "./plan/coordinator.ts";
+export type { InstalledRelease } from "./release-watch.ts";
 export {
 	createMicaServer,
 	deviceAuthDbPath,
@@ -27,3 +28,4 @@ export {
 } from "./server.ts";
 export { SessionStore, type SessionStoreOptions } from "./sessions/store.ts";
 export { SessionSupervisor, type SupervisorOptions } from "./sessions/supervisor.ts";
+export { StateInUse } from "./state-lock.ts";

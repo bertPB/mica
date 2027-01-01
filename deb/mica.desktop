@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=mica
+Comment=Work with coding agents in the browser
+Exec=/usr/bin/mica
+Icon=mica
+Terminal=false
+StartupNotify=true
+Categories=Development;

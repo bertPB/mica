@@ -19,6 +19,7 @@
 
 <p align="center">
   Install the server:
+  <a href="#ubuntu-and-debian">Ubuntu and Debian</a> ·
   <a href="#linux-in-docker">Linux, in Docker</a> ·
   <a href="#linux-from-source">Linux, from source</a> ·
   <a href="#the-windows-app">Windows</a>
@@ -121,7 +122,8 @@ The agents run on the server. Choose where to put it:
 
 | The server runs on | How | You can reach it from |
 | --- | --- | --- |
-| Linux, also a home server or NAS (amd64 or arm64) | [In Docker](#linux-in-docker) | That machine, and other devices over HTTPS |
+| Ubuntu 24.04 or 26.04, or Debian 13 (amd64) | [One file to install](#ubuntu-and-debian) | That machine, and other devices over HTTPS |
+| Linux, also a home server or NAS (amd64 or arm64) | [In Docker](#linux-in-docker) | The same |
 | Linux | [From source](#linux-from-source) | The same |
 | A Windows 11 PC | [The Windows app](#the-windows-app) sets it up | That PC only |
 
@@ -131,6 +133,26 @@ can only be reached from that PC.
 
 The server is developed and used on Linux. macOS is untested. You also need an account or API key for
 a model provider. You pay the provider for what the agents use.
+
+### Ubuntu and Debian
+
+[Download mica for Ubuntu and Debian](https://github.com/bertPB/mica/releases/latest/download/mica-amd64.deb)
+(159 MB, amd64), and install it in the folder where it is:
+
+```bash
+sudo apt install ./mica-amd64.deb
+```
+
+Then click mica in the menu. It starts, and your browser opens it. On a server without a screen, run
+`mica` instead: it keeps running after you sign out, and prints a pairing code and how to open it from
+another computer.
+
+In **Settings > Models & providers**, add a provider and sign in. Then choose a folder and a model, and
+describe the work.
+
+The agents work as your account, with all its files, its git and its SSH keys. Use
+[Docker](#linux-in-docker) if you want them apart from your files.
+[More about the package](docs/linux-package.md): the commands, updates, and how to remove it.
 
 ### Linux, in Docker
 
@@ -212,8 +234,9 @@ first. The alternative is a server on another machine, with mica in your browser
 Signing in with a Claude account uses Pi's own login, and what you use through it is charged as extra
 usage, not to your Claude plan. What Anthropic
 [supports in other applications](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use)
-is an API key: set `ANTHROPIC_API_KEY` when you start the server from source, or
-[in a `.env` file](docs/docker.md#credentials-and-state) for Docker.
+is an API key: set `ANTHROPIC_API_KEY` when you start the server from source,
+[in a `.env` file](docs/docker.md#credentials-and-state) for Docker, or in `~/.config/mica/service.env` for the
+package for Ubuntu and Debian.
 
 From here you can:
 
@@ -238,6 +261,7 @@ roles.
 - [Projects](docs/projects.md): threads, PCs and project files, in Code and in Chat
 - [Settings](docs/settings.md): skills, marketplaces, MCP servers and request limits
 - [Running mica](docs/running.md): commands, pairing, and a separate server and UI
+- [Ubuntu and Debian](docs/linux-package.md): the package, its commands, updates and removing it
 - [Docker](docs/docker.md): installing, reverse proxy, credentials, backups and troubleshooting
 - [Desktop app and mica-runner](docs/desktop.md): building, pairing and working on a PC
 - [The server on a Windows PC](docs/local-server.md): what the app sets up, where it is and what agents can reach

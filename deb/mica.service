@@ -1,0 +1,30 @@
+# Of each account, and off until it runs `mica` or clicks the icon.
+[Unit]
+Description=mica
+Documentation=https://github.com/bertPB/mica
+# These tell the service where the SSH agent is, for keys with a password.
+After=gcr-ssh-agent.socket gnome-keyring-daemon.socket ssh-agent.socket ssh-agent.service
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=notify
+NotifyAccess=all
+SyslogIdentifier=mica
+Environment=MICA_OPTIONS=
+# Yours: for example MICA_OPTIONS=--port 30200
+EnvironmentFile=-%h/.config/mica/service.env
+ExecStart=/usr/lib/mica/bin/bun --config=/dev/null --no-env-file /usr/lib/mica/packages/cli/src/main.ts $MICA_OPTIONS
+WorkingDirectory=%h
+Restart=on-failure
+RestartSec=3
+# 78 is a failure that only a person can change, such as a port that is taken.
+RestartPreventExitStatus=78
+# The server ends its agents itself, in order, so that they go on after an update.
+KillMode=mixed
+TimeoutStopSec=30
+# Memory that runs out in a command of an agent ends that command, not mica.
+OOMPolicy=continue
+
+[Install]
+WantedBy=default.target

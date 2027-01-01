@@ -53,6 +53,8 @@ jobs:
           sudo apt-get install --yes unzip xz-utils mmdebstrap debian-archive-keyring
       - name: Build base and bundle
         run: bun scripts/build-local-server.ts out
+      - name: Build the package for Ubuntu and Debian
+        run: bun scripts/build-deb.ts out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: server
@@ -117,12 +119,12 @@ jobs:
         with:
           bun-version: 1.4.5
           no-cache: true
-      - name: Sign what the app downloads
+      - name: Sign the downloads
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          for file in mica-setup.exe mica-server-base.tar.xz mica-server-bundle.tar.xz; do
+          for file in mica-setup.exe mica-server-base.tar.xz mica-server-bundle.tar.xz mica-amd64.deb; do
             bunx @tauri-apps/cli@2.13.1 signer sign --app-version "${GITHUB_REF_NAME#v}" "out/$file"
           done
       # With another key in the secret than in the app, every installed app would refuse the update.
@@ -149,6 +151,7 @@ jobs:
             --rawfile setup mica-setup.exe.sig \
             --rawfile base mica-server-base.tar.xz.sig \
             --rawfile bundle mica-server-bundle.tar.xz.sig \
+            --rawfile deb mica-amd64.deb.sig \
             '{
               $version,
               $protocol,
@@ -156,7 +159,8 @@ jobs:
               server: {
                 base: {url: "\($from)/mica-server-base.tar.xz", signature: $base},
                 bundle: {url: "\($from)/mica-server-bundle.tar.xz", signature: $bundle}
-              }
+              },
+              linux: {deb: {url: "\($from)/mica-amd64.deb", signature: $deb}}
             }' > latest.json
           rm ./*.sig
       - name: Make a draft release

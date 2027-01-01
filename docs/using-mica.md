@@ -257,8 +257,8 @@ removes it from the server and ends it at GitHub. If commits on the server have 
 and email address yet, they get those of the account, with GitHub's noreply address when
 your email is private.
 
-The server needs the `gh` command, which the Docker image and the package for a Windows
-PC have. A login you made with `gh auth login` on the server counts as well. When
+The server needs the `gh` command, which comes with the Docker image, the package for Ubuntu
+and Debian, and the server on a Windows PC. A login you made with `gh auth login` on the server counts as well. When
 `GH_TOKEN` or Docker gives the server its login, Settings shows the account but cannot
 change it. For a token with fewer rights, and for what happens in a container, see
 [GitHub credentials for Docker](docker.md#let-the-agent-use-github).

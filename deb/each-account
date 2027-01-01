@@ -1,0 +1,6 @@
+#!/bin/sh
+# For the scripts of the package: `systemctl --user` with these arguments, as each account whose systemd runs.
+# Not with --machine, which needs the package dbus-user-session. A server may not have it.
+systemctl list-units --plain --no-legend 'user@*.service' | sed 's/^user@\([0-9]*\).*/\1/' | while read -r uid; do
+	runuser -u "$(id -nu "$uid")" -- env "XDG_RUNTIME_DIR=/run/user/$uid" systemctl --user "$@" </dev/null || true
+done

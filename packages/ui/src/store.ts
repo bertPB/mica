@@ -1,4 +1,4 @@
-import type { GitHubLogin, GitHubRef, GitHubWatch } from "@mica/protocol";
+import type { GitHubLogin, GitHubRef, GitHubWatch, ServerUpdate } from "@mica/protocol";
 import {
 	type ExecutionTarget,
 	isAwaited,
@@ -480,6 +480,7 @@ type Store = {
 	pcAccess: Record<string, PcAccess>;
 	/** Null until Settings has asked, and with a server too old to say. */
 	githubLogin: GitHubLogin | null;
+	serverUpdate: ServerUpdate | null;
 	/** The PC this desktop app runs on, for the current server. Null outside the desktop app. */
 	thisPc: ThisPc | null;
 	thisPcError: string | null;
@@ -2584,6 +2585,7 @@ export const useStore = create<Store>((set, get) => {
 			pcHosts: [],
 			pcAccess: {},
 			githubLogin: null,
+			serverUpdate: null,
 			thisPc: null,
 			thisPcError: null,
 			githubWatches: {},
@@ -2848,6 +2850,7 @@ export const useStore = create<Store>((set, get) => {
 		pcHosts: [],
 		pcAccess: {},
 		githubLogin: null,
+		serverUpdate: null,
 		thisPc: null,
 		thisPcError: null,
 		continueOnPc: async (sessionId, host) => {
@@ -3258,6 +3261,10 @@ export const useStore = create<Store>((set, get) => {
 						}
 						if (event.type === "github.login.changed") {
 							set({ githubLogin: event.login });
+							return;
+						}
+						if (event.type === "server.update.changed") {
+							set({ serverUpdate: event.update });
 							return;
 						}
 						if (event.type === "pc.access.changed") {

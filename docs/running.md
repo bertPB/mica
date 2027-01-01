@@ -3,7 +3,8 @@
 mica needs **Bun** 1.3.14 or newer, because the agent ships as a Bun-only bundle, and at least one
 model provider. The agent is a pinned dependency that `bun install` installs.
 
-To run it in a container, see [docker.md](docker.md).
+To run it in a container, see [docker.md](docker.md). There is also
+[a package for Ubuntu and Debian](linux-package.md), which needs none of this.
 
 ## The three commands
 

@@ -148,6 +148,15 @@ export async function repositoryId(cwd: string): Promise<string> {
 	return `${dev}:${ino}`;
 }
 
+/**
+ * Whether a repository is the one of an identity from earlier. The number of a device can be another
+ * one after the computer starts again, so only the inode counts.
+ */
+export function isSameRepository(current: string, earlier: string): boolean {
+	const inode = (identity: string) => identity.replace(/^\d+:(?=\d+$)/u, "");
+	return inode(current) === inode(earlier);
+}
+
 export async function inspectActiveWorkspace(
 	cwd: string,
 ): Promise<(ActiveWorkspace & { checkoutRoot: string }) | undefined> {
@@ -557,7 +566,10 @@ type Repository = NonNullable<Awaited<ReturnType<typeof inspectRepository>>>;
 async function checkedRepository(input: string, expected?: string): Promise<Repository> {
 	const repository = await inspectRepository(await requireDirectory(input));
 	if (!repository) throw new MicaError("invalid_request", "not inside a git repository");
-	if (expected !== undefined && (await repositoryId(repository.checkoutRoot)) !== expected) {
+	if (
+		expected !== undefined &&
+		!isSameRepository(await repositoryId(repository.checkoutRoot), expected)
+	) {
 		throw new MicaError("invalid_request", "the session repository has changed");
 	}
 	return repository;
@@ -668,7 +680,7 @@ export async function prepareBranchWorkspace(
 			throw new MicaError("invalid_request", "the session repository has changed");
 		}
 		const identity = await repositoryId(source.checkoutRoot);
-		if (expectedRepositoryId !== undefined && identity !== expectedRepositoryId) {
+		if (expectedRepositoryId !== undefined && !isSameRepository(identity, expectedRepositoryId)) {
 			throw new MicaError("invalid_request", "the session repository has changed");
 		}
 		const holder = await branchCheckout(source, branch);

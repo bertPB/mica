@@ -420,6 +420,9 @@ const SetGitIdentitySchema = z.object({
 	email: z.string(),
 });
 
+/** Answers a `ServerUpdate`, or null from a server that was not installed from a package. */
+const GetServerUpdateSchema = z.object({ command: z.literal("getServerUpdate") });
+
 /** Each answers the `GitHubLogin` of the server's user that is then in effect. */
 const GetGitHubLoginSchema = z.object({ command: z.literal("getGitHubLogin") });
 const StartGitHubSignInSchema = z.object({ command: z.literal("startGitHubSignIn") });
@@ -1346,6 +1349,7 @@ export const ClientCommandSchema = z.discriminatedUnion("command", [
 	GitCommitSchema,
 	GetGitIdentitySchema,
 	SetGitIdentitySchema,
+	GetServerUpdateSchema,
 	GetGitHubLoginSchema,
 	StartGitHubSignInSchema,
 	CancelGitHubSignInSchema,

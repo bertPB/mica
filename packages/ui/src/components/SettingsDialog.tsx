@@ -35,6 +35,7 @@ import { McpSettingsSection } from "./McpSettingsSection.tsx";
 import { UPDATE_TERMS, UPDATE_TITLE, UpdateRows } from "./MicaUpdate.tsx";
 import { ModelsSettingsSection, matchesModelQuery } from "./ModelsSettingsSection.tsx";
 import { matchesProviderQuery, ProvidersSettingsSection } from "./ProvidersSettingsSection.tsx";
+import { SERVER_UPDATE_TERMS, SERVER_UPDATE_TITLE, ServerUpdateRows } from "./ServerUpdate.tsx";
 import { SettingsNav } from "./SettingsNav.tsx";
 import { SettingsPage, SettingsSheet } from "./SettingsPage.tsx";
 import {
@@ -316,6 +317,7 @@ export function SettingsDialog({
 		};
 	}, [snapshot, scope, values]);
 
+	const serverUpdate = useStore((state) => state.serverUpdate);
 	const hasUpdate = useUpdate((state) => state.update !== null);
 	const q = query.trim();
 	const needle = q.toLowerCase();
@@ -330,6 +332,16 @@ export function SettingsDialog({
 		});
 	if (hasUpdate && (!q || UPDATE_TERMS.includes(needle)))
 		entries.push({ group: "General", title: UPDATE_TITLE, content: <UpdateRows /> });
+	if (serverUpdate && (!q || SERVER_UPDATE_TERMS.includes(needle))) {
+		const entry: SettingsEntry = {
+			group: "General",
+			title: SERVER_UPDATE_TITLE,
+			content: <ServerUpdateRows update={serverUpdate} />,
+		};
+		// What Show in the sidebar leads to is the first thing on the page.
+		if (serverUpdate.newer) entries.unshift(entry);
+		else entries.push(entry);
+	}
 	if (localServer && local?.url && (!q || LOCAL_SERVER_TERMS.includes(needle)))
 		entries.push({
 			group: "General",

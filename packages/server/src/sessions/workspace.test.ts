@@ -128,6 +128,13 @@ test("prepares explicit branches and recovers a remembered session from a delete
 		await expect(store.validateWorkspaceAttachment(session, cwd)).resolves.toMatchObject({ cwd });
 		await expect(store.validateActiveCwd(session, cwd)).rejects.toThrow();
 
+		// The disk got another device number when the computer started again.
+		const record = join(path.replace(/\.jsonl$/u, ""), "active-workspace.json");
+		const remembered = JSON.parse(await readFile(record, "utf8"));
+		remembered.repositoryId = remembered.repositoryId.replace(/^\d+/u, "1");
+		await writeFile(record, JSON.stringify(remembered));
+		await expect(store.validateWorkspaceAttachment(session, cwd)).resolves.toMatchObject({ cwd });
+
 		await git(repository, ["worktree", "remove", original]);
 		await mkdir(cwd, { recursive: true });
 		await git(original, ["init", "-b", "unrelated"]);

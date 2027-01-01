@@ -28,7 +28,12 @@ import {
 import { BrowserEventSchema } from "./browser.ts";
 import { ContentPartSchema, DeltaChannelSchema, ImagePartSchema } from "./content.ts";
 import { ProtocolErrorSchema } from "./errors.ts";
-import { GitHubLoginSchema, GitHubRefSchema, GitHubWatchSchema } from "./github.ts";
+import {
+	GitHubLoginSchema,
+	GitHubRefSchema,
+	GitHubWatchSchema,
+	ServerUpdateSchema,
+} from "./github.ts";
 import { McpLogEntrySchema, McpStatusSchema } from "./mcp.ts";
 import { ChatMessageSchema, LiveMessageIdSchema } from "./messages.ts";
 import {
@@ -692,6 +697,7 @@ export const GlobalEventSchema = z.discriminatedUnion("type", [
 		watches: z.array(GitHubWatchSchema).optional(),
 	}),
 	z.object({ type: z.literal("github.login.changed"), login: GitHubLoginSchema }),
+	z.object({ type: z.literal("server.update.changed"), update: ServerUpdateSchema }),
 	AttachmentChangedSchema,
 	SessionUpsertSchema,
 	SessionRemovedSchema,

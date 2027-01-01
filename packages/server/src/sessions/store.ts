@@ -76,6 +76,7 @@ import {
 	type ActiveWorkspace,
 	consumeCreatedWorktree,
 	inspectActiveWorkspace,
+	isSameRepository,
 	type OwnedWorkspace,
 	prepareBranchWorkspace,
 	validateWorktreeTarget,
@@ -1252,7 +1253,7 @@ export class SessionStore {
 	async validateActiveCwd(summary: SessionSummary, target: string): Promise<ActiveWorkspace> {
 		const workspace = await this.#readActiveWorkspace(summary.path);
 		const candidate = await validateWorktreeTarget(workspace?.repoRoot ?? summary.cwd, target);
-		if (workspace && candidate.repositoryId !== workspace.repositoryId)
+		if (workspace && !isSameRepository(candidate.repositoryId, workspace.repositoryId))
 			throw new MicaError("invalid_request", "the session repository has changed");
 		return candidate;
 	}
@@ -1268,7 +1269,7 @@ export class SessionStore {
 		const candidate = await inspectActiveWorkspace(cwd);
 		if (
 			candidate?.checkoutRoot !== workspace.checkoutRoot ||
-			candidate.repositoryId !== workspace.repositoryId
+			!isSameRepository(candidate.repositoryId, workspace.repositoryId)
 		) {
 			throw new MicaError("invalid_request", "the session repository has changed");
 		}
