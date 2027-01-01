@@ -75,7 +75,6 @@ services:
       # are always allowed and need no entry. Empty is correct only when you reach the
       # server on loopback.
       MICA_ALLOWED_ORIGINS: "${MICA_ALLOWED_ORIGINS:-}"
-      MICA_TUNNEL_SPIKE: "${MICA_TUNNEL_SPIKE:-0}"
 
       # Detach a quiet session after this many minutes. 0 disables only the idle timer.
       MICA_IDLE_TIMEOUT: "${MICA_IDLE_TIMEOUT:-15}"
@@ -89,6 +88,8 @@ services:
       MICA_MAX_SESSIONS_PER_HOST: "${MICA_MAX_SESSIONS_PER_HOST:-16}"
       # Long-term memory: SQLite keyword search, no extra service. "off" removes the tools.
       MICA_MEMORY: "${MICA_MEMORY:-on}"
+      # The folder a first session is offered. Keep it equal to the mount under `volumes`.
+      MICA_WORKSPACE_MOUNT: "${MICA_WORKSPACE_MOUNT:-/workspace}"
       # How long a running background subagent goes between check-ins, in minutes.
       # A check-in is a cheap read-only agent handed the end of the running agent's
       # transcript; it reports back only when it finds trouble, so each one costs a model call.

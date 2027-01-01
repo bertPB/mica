@@ -173,7 +173,7 @@ async fn dial(url: &str, credential: &str, service_id: &str, remote_port: u16) -
             Err(Error::Http(response)) => {
                 return Err(match response.status().as_u16() {
                     401 | 403 => "Preview authentication was refused".into(),
-                    404 => "Preview tunneling is disabled on the server".into(),
+                    404 => "This server cannot forward ports yet. Update it".into(),
                     429 => "Preview tunnel capacity is full".into(),
                     status => format!("Preview upgrade refused ({status})"),
                 });
@@ -299,7 +299,7 @@ async fn bind_and_probe(
     let ipv6 = ipv6
         .listen(128)
         .map_err(|_| "Cannot listen on IPv6 loopback".to_owned())?;
-    // Fail Start immediately on disabled routes, bad credentials, unavailable targets,
+    // Fail Start immediately on older servers, bad credentials, unavailable targets,
     // and TLS failures. The probe opens then drops one selected service connection.
     drop(dial(&url, &credential, &service_id, remote_port).await?);
     Ok((ipv4, ipv6, url, credential, service_id, remote_port))

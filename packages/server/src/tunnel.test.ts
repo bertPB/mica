@@ -18,7 +18,7 @@ type FixtureOptions = {
 };
 type ConnectOptions = { authenticate?: boolean; credential?: string };
 
-async function fixture(enabled = true, options: FixtureOptions = {}) {
+async function fixture(options: FixtureOptions = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "mica-tunnel-"));
 	const auth = new DeviceAuthStore(join(dir, "auth.sqlite"));
 	const paired = auth.pair({ code: auth.createPairingCode().code, deviceName: "test" });
@@ -39,8 +39,6 @@ async function fixture(enabled = true, options: FixtureOptions = {}) {
 	await new Promise<void>((resolve) => target.listen(0, options.host ?? "127.0.0.1", resolve));
 	const address = target.address();
 	if (!address || typeof address === "string") throw new Error("missing target port");
-	const previous = process.env.MICA_TUNNEL_SPIKE;
-	process.env.MICA_TUNNEL_SPIKE = enabled ? "1" : "0";
 	const tunnel = new PreviewTunnel(
 		auth,
 		new Set(["http://allowed.test"]),
@@ -57,8 +55,6 @@ async function fixture(enabled = true, options: FixtureOptions = {}) {
 							: undefined
 				: undefined),
 	);
-	if (previous === undefined) delete process.env.MICA_TUNNEL_SPIKE;
-	else process.env.MICA_TUNNEL_SPIKE = previous;
 	const server = Bun.serve<TunnelSocketData>({
 		hostname: "127.0.0.1",
 		port: 0,
@@ -252,7 +248,7 @@ test("upgrade needs no header but keeps origin, query, subprotocol and method gu
 });
 
 test("first message must be bounded authenticate JSON and idle peers time out", async () => {
-	const f = await fixture(true, { authTimeoutMs: 20 });
+	const f = await fixture({ authTimeoutMs: 20 });
 	try {
 		for (const payload of [
 			"not json",
@@ -288,7 +284,7 @@ test("data during target connection is a policy violation", async () => {
 
 test("ready is sent before target bytes", async () => {
 	const greeting = Buffer.from("target-first");
-	const f = await fixture(true, { greeting });
+	const f = await fixture({ greeting });
 	try {
 		const client = await f.connect();
 		await until(() => client.bytes.length === greeting.length);
@@ -299,15 +295,26 @@ test("ready is sent before target bytes", async () => {
 	}
 });
 
-test("disabled endpoint never connects", async () => {
-	const f = await fixture(false);
-	try {
-		expect((await fetch(f.url, { headers: upgradeHeaders })).status).toBe(404);
-		expect(f.connections).toBe(0);
-	} finally {
-		await f.close();
-	}
-});
+test.each(["revoked", "limited to its machine"])(
+	"a device that is %s loses its tunnel and gets no new one",
+	async (change) => {
+		const f = await fixture();
+		try {
+			const open = await f.connect();
+			if (change === "revoked") f.auth.revokeDevice(f.paired.device.id);
+			else f.auth.limitToPc(f.paired.device.id);
+			open.ws.send(Buffer.from("late"));
+			expect(await open.closed).toBe(1008);
+			const again = await f.connect({ authenticate: false });
+			again.ws.send(JSON.stringify({ kind: "authenticate", credential: f.paired.credential }));
+			expect(await again.closed).toBe(1008);
+			expect(f.connections).toBe(1);
+			expect(f.received).toEqual(Buffer.alloc(0));
+		} finally {
+			await f.close();
+		}
+	},
+);
 
 test("revocation, stop, text and oversized binary close both ends", async () => {
 	const f = await fixture();
@@ -331,6 +338,8 @@ test("revocation, stop, text and oversized binary close both ends", async () => 
 		await until(() => g.sockets.size === 1);
 		g.tunnel.stop();
 		await until(() => client.ws.readyState === WebSocket.CLOSED && g.sockets.size === 0);
+		// Not 404, which the desktop app reads as a server from before this route.
+		expect((await fetch(g.url, { headers: upgradeHeaders })).status).toBe(503);
 	} finally {
 		await g.close();
 	}
@@ -443,7 +452,7 @@ test.each(["127.0.0.1", "::1"] as const)(
 	"managed forwarding on %s rejects unregistered destinations and closes when ownership ends",
 	async (host) => {
 		const options: FixtureOptions = { managed: true, host };
-		const f = await fixture(true, options);
+		const f = await fixture(options);
 		try {
 			const address = f.target.address();
 			if (!address || typeof address === "string") throw new Error("missing target");
@@ -481,7 +490,7 @@ test.each(["127.0.0.1", "::1"] as const)(
 
 test("a real managed service is discovered, forwarded, and revoked on stop", async () => {
 	const services = new ServiceManager({ portSweepMs: 25, stopGraceMs: 100 });
-	const f = await fixture(true, {
+	const f = await fixture({
 		serviceHost: (id, port, refresh) => services.serviceHost(id, port, refresh),
 	});
 	try {

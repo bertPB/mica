@@ -115,7 +115,7 @@ test("new conversation drafts survive space switches and composer unmounts", asy
 										throw new Error("Start failed");
 									}
 								},
-								models: [],
+								models: [{ provider: "p", id: "alpha", thinkingLevels: [] }],
 								modelLoadState: "ready",
 								modelSwitching: false,
 								onLoadModelsForDirectory: noop,
@@ -372,6 +372,7 @@ test("App preserves drafts under StrictMode, omits Chat revert, and starts Code 
 					});
 				},
 				loadNewSessionDataForDirectory: async () => {},
+				newSessionModels: [{ provider: "p", id: "alpha", thinkingLevels: [] }],
 				newSessionModelLoadState: "ready",
 				selectSession: async (id: string) => useStore.setState({ selectedSessionId: id }),
 				loadTurnRecords: async () => {},
@@ -652,6 +653,7 @@ test("a new session opens in place and a failed start hands the prompt back", as
 				newSessionCwd: "/project",
 				bootstrapNewSession: async () => {},
 				loadNewSessionDataForDirectory: async () => {},
+				newSessionModels: [{ provider: "p", id: "alpha", thinkingLevels: [] }],
 				newSessionModelLoadState: "ready",
 				loadModelsForDirectory: async () => {},
 				selectSession: async (id: string) => useStore.setState({ selectedSessionId: id }),

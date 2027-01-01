@@ -12,37 +12,115 @@ There are two modes. Pick one before you start.
 
 `combined` is the default in `docker-compose.yml`.
 
-## Command output reduction
+To install: [build and start](#build-and-start), [pair a browser](#pair-a-browser), then
+[sign in to a model provider](#credentials-and-state). For a phone or another computer, read
+[Before you expose this](#before-you-expose-this) and set up a [reverse proxy](#reverse-proxy).
 
-The image includes RTK v0.51.0 for amd64 and arm64. Release archives are checked
-against pinned SHA-256 checksums before extraction. No runtime installation occurs.
-The `commandOutput.rtk` setting accepts `auto` (default) or `off`. Supported bash
-commands are rewritten before approval, and complete underlying output is kept in
-the session's `local/command-output` artifacts. The model gets bounded output, not
-the raw log. Byte reduction measurements do not imply billing savings.
+All else, when you need it:
 
-Isolated synthetic fixtures (`bun scripts/measure-command-output.ts <rtk-binary>`),
-measured with the verified v0.51.0 release, count stdout plus stderr bytes:
+- [Your own code](#the-workspace), [GitHub](#let-the-agent-use-github) and
+  [Google Cloud](#let-the-agent-use-google-cloud)
+- [Backups and moving the state](#what-is-on-the-state-volume)
+- [Updating](#updating)
+- [What is in the image](#what-is-in-the-image), and its [memory limit](#memory-limit-and-image-size)
+- [Logs](#collect-server-logs) and [when something does not work](#when-something-does-not-work)
 
-| Fixture | Before | After |
-| --- | ---: | ---: |
-| Git status | 1790 | 1790 |
-| Git log | 6490 | 284 |
-| Passing Bun tests | 3065 | 74 |
-| Failing Bun test | 123 | 124 |
-| ESLint warnings | 8752 | 608 |
-| npm install (upstream passthrough) | 7665 | 7665 |
+## Build and start
 
-These are fixed fixture outputs, not repository runs. Reduction is not guaranteed;
-the small failing-test fixture grows by one byte. No packages are installed.
+### What the server needs
 
-RTK is installed in `/usr/local/bin` at image build time. The language servers are
-package-local dependencies copied with `/app`: `typescript-language-server` for TS/JS
-and pyright for Python. The Dockerfile checks their version entry points using Node.js
-in the runtime stage. The agent host starts and owns the language-server processes on
-demand and closes them with the host; they are not separate Compose services. Tool
-execution runs as the configured PUID/PGID after the entrypoint drops privileges.
-See [Code navigation](settings.md#code-navigation) for the `lsp` tool.
+A Linux machine, amd64 or arm64, with Docker, the Compose plugin and git. A NAS works too.
+That is all. Bun, node, and the agent itself are not installed on it. They live inside the
+image.
+
+The agent is already in the image. The repository depends on
+`@earendil-works/pi-coding-agent` at a pinned version and `bun install` puts it in
+`node_modules` during the build. The server runs one agent host per project directory
+and talks to it over a unix socket; a host holds every live session for its directory,
+rather than one child process per session. Do not install the agent on the server
+separately. A second copy would drift from the version mica is tested against,
+and nothing would use it.
+
+### Build
+
+On the server:
+
+```bash
+git clone https://github.com/bertPB/mica.git
+cd mica
+mkdir -p workspace
+docker compose up -d --build --wait
+```
+
+The first build takes several minutes and about 12 GB of disk space. `--wait` returns once the
+server answers. Until then, a starting server with no paired device makes a pairing code of its own,
+which cancels one you just made.
+
+`workspace` is where the agent works unless you [mount your own code](#the-workspace). Docker
+would make a missing folder itself, owned by root, and the agent could not write in it. If your
+account's id is not 1000 (`id -u` shows it), first set `PUID` and `PGID` in a `.env` file next to
+`docker-compose.yml`.
+
+The build installs dependencies with the committed lockfile and builds the UI. Build it
+on the server rather than copying an image from your laptop. `@oh-my-pi/pi-natives` ships
+binaries per architecture, so the image must be built for the machine that runs it.
+
+Check that it is up:
+
+```bash
+curl http://localhost:30141/api/health
+```
+
+It must answer `{"ok":true,...}`. If you set `MICA_BIND` below, use that address
+here instead of `localhost`. Publishing on one address stops the others answering.
+
+## Pair a browser
+
+Pairing codes are made on the server. A code lasts five minutes and works once.
+
+```bash
+docker compose exec mica /usr/local/bin/docker-entrypoint.sh pair
+```
+
+On the server itself, open `http://127.0.0.1:30141`. Anywhere else, open your HTTPS address, for
+example `https://mica.example`, which takes a [reverse proxy](#reverse-proxy). Add a connection using
+that same address, then enter the printed code. The browser stores a device credential.
+Reloading reconnects without a new code.
+
+To try a server that has no screen and no HTTPS address yet, forward the port from another computer
+and open `http://127.0.0.1:30141` there while the command runs:
+
+```bash
+ssh -L 30141:127.0.0.1:30141 you@your-server
+```
+
+### On a phone
+
+In `combined` mode the UI is installable, so a phone can keep it on the home screen and
+run it without the browser address bar and toolbar. Use **Add to Home Screen** in Safari,
+or **Install app** in Chrome. Nothing is cached. The icon on the home screen is only a
+way in, so with the server down the app cannot load its own page at all, and you get the
+browser's network error instead of the connection screen.
+
+Pair from the installed app, not before. The credential lives in the browser's local
+storage, and iOS gives a home screen app a storage area of its own. It does not copy
+what Safari had, so the app opens on the connection screen and wants a code of its own.
+That makes a second device record on the server. Chrome on Android shares its storage
+with the installed app, so there a pairing does carry over.
+
+Use your HTTPS address, the same one the browser uses. Chrome only offers to install on a
+secure origin. Safari will add a plain HTTP page to the home screen, but the UI refuses a
+remote `http://` server anyway, so the installed app would have nothing to connect to.
+
+List or revoke devices:
+
+```bash
+docker compose exec mica /usr/local/bin/docker-entrypoint.sh devices list
+docker compose exec mica /usr/local/bin/docker-entrypoint.sh devices revoke <device-id>
+```
+
+Revoking closes that device's connections at once. Forgetting a profile in a browser does
+not revoke the server record, so revoke here as well when you lose a device.
 
 ## Before you expose this
 
@@ -243,23 +321,53 @@ If an origin is missing, the browser loads the page but the socket is refused wi
 403, and the UI sits on the connection screen. The server log records
 `refused a websocket upgrade`.
 
-## Build and start
+## Reverse proxy
 
-### What the server needs
+Two settings matter whichever proxy you use:
 
-A Linux machine, amd64 or arm64, with Docker, the Compose plugin and git. A NAS works too.
-That is all. Bun, node, and the agent itself are not installed on it. They live inside the
-image.
+- **WebSocket upgrade must be enabled** for the host. The UI derives `wss://<your-host>/ws`
+  from the address you pair with. Without the upgrade, pairing stops at the handshake.
+- **No base path.** Serve mica at the root of the host. There is no base path build.
 
-The agent is already in the image. The repository depends on
-`@earendil-works/pi-coding-agent` at a pinned version and `bun install` puts it in
-`node_modules` during the build. The server runs one agent host per project directory
-and talks to it over a unix socket; a host holds every live session for its directory,
-rather than one child process per session. Do not install the agent on the server
-separately. A second copy would drift from the version mica is tested against,
-and nothing would use it.
+The server also has to know the public address: set it in
+[`MICA_ALLOWED_ORIGINS`](#about-allowed-origins).
 
-### What is in the image
+The shipped `docker-compose.yml` publishes on loopback, `127.0.0.1:30141`. Which address
+is right depends on how the proxy runs, and the wrong one looks like a dead host in the
+proxy with a healthy container behind it.
+
+**The proxy runs on the server itself.** Forward the host to `http://127.0.0.1:30141`.
+Nothing to change.
+
+**The proxy runs as a container, sharing a network.** Best of the three. Loopback inside the
+mica container means nothing to another container, so drop the published port
+entirely. Delete the `ports:` block, then:
+
+```bash
+docker network connect mica <your-proxy-container>
+```
+
+Point the proxy at `http://mica:30141`. Nothing is published, so nothing on the LAN can
+reach the server except through the proxy.
+
+**The proxy reaches the container by the server's own address.** This is the usual
+arrangement if you already point it at other containers through something like
+`192.168.1.20:8089`. Set the bind address and forward the proxy to
+`http://192.168.1.20:30141`:
+
+```
+MICA_BIND=192.168.1.20
+```
+
+Understand the cost before you pick this one. The port is then open to your whole LAN, so
+any device on the network can reach mica directly on port 30141 and pair with it if it has
+a code, going around the proxy and whatever sign in you configured there. Only accept that
+on a network you trust.
+
+Never use `0.0.0.0`, and never plain `30141:30141`. Docker forwards a published port
+before the server's firewall sees it, so the firewall will not contain the mistake.
+
+## What is in the image
 
 The agent needs more than the server does, because it works on your code. Node, pnpm,
 moon, and Playwright CLI are pinned in the `Dockerfile`. Chromium and the git tools come
@@ -351,33 +459,39 @@ inside the state volume, searched with SQLite's built-in FTS5 keyword index. It 
 extra service and is on by default; `MICA_MEMORY=off` removes the agent's memory
 tools, and the Memory pane can still list what was saved.
 
-### Build
+### Command output reduction
 
-Clone the repository on the server, then:
+The image includes RTK v0.51.0 for amd64 and arm64. Release archives are checked
+against pinned SHA-256 checksums before extraction. No runtime installation occurs.
+The `commandOutput.rtk` setting accepts `auto` (default) or `off`. Supported bash
+commands are rewritten before approval, and complete underlying output is kept in
+the session's `local/command-output` artifacts. The model gets bounded output, not
+the raw log. Byte reduction measurements do not imply billing savings.
 
-```bash
-mkdir -p workspace
-docker compose up -d --build
-```
+Isolated synthetic fixtures (`bun scripts/measure-command-output.ts <rtk-binary>`),
+measured with the verified v0.51.0 release, count stdout plus stderr bytes:
 
-`workspace` is where the agent works unless you [mount your own code](#the-workspace). Docker
-would make a missing folder itself, owned by root, and the agent could not write in it. If your
-account's id is not 1000, set `PUID` and `PGID` first.
+| Fixture | Before | After |
+| --- | ---: | ---: |
+| Git status | 1790 | 1790 |
+| Git log | 6490 | 284 |
+| Passing Bun tests | 3065 | 74 |
+| Failing Bun test | 123 | 124 |
+| ESLint warnings | 8752 | 608 |
+| npm install (upstream passthrough) | 7665 | 7665 |
 
-The build installs dependencies with the committed lockfile and builds the UI. Build it
-on the server rather than copying an image from your laptop. `@oh-my-pi/pi-natives` ships
-binaries per architecture, so the image must be built for the machine that runs it.
+These are fixed fixture outputs, not repository runs. Reduction is not guaranteed;
+the small failing-test fixture grows by one byte. No packages are installed.
 
-Check that it is up:
+RTK is installed in `/usr/local/bin` at image build time. The language servers are
+package-local dependencies copied with `/app`: `typescript-language-server` for TS/JS
+and pyright for Python. The Dockerfile checks their version entry points using Node.js
+in the runtime stage. The agent host starts and owns the language-server processes on
+demand and closes them with the host; they are not separate Compose services. Tool
+execution runs as the configured PUID/PGID after the entrypoint drops privileges.
+See [Code navigation](settings.md#code-navigation) for the `lsp` tool.
 
-```bash
-curl http://localhost:30141/api/health
-```
-
-It must answer `{"ok":true,...}`. If you set `MICA_BIND` below, use that address
-here instead of `localhost`. Publishing on one address stops the others answering.
-
-### Building through a deploy tool
+## Building through a deploy tool
 
 Nothing extra to configure. Such tools normally run `docker compose pull`, then
 `docker compose build`, then `docker compose up`, and a pull would fail here, because the
@@ -397,89 +511,6 @@ ran in a `docker-container` builder, which packs the whole image (several GB) in
 tarball and loads it into Docker on every deploy, even when every layer is cached. Run
 `docker buildx ls` on the server; if the builder marked `*` is not the `docker` driver,
 `docker buildx use default` switches to the one that writes into Docker directly.
-
-## Reverse proxy
-
-Two settings matter whichever proxy you use:
-
-- **WebSocket upgrade must be enabled** for the host. The UI derives `wss://<your-host>/ws`
-  from the address you pair with. Without the upgrade, pairing stops at the handshake.
-- **No base path.** Serve mica at the root of the host. There is no base path build.
-
-The shipped `docker-compose.yml` publishes on loopback, `127.0.0.1:30141`. Which address
-is right depends on how the proxy runs, and the wrong one looks like a dead host in the
-proxy with a healthy container behind it.
-
-**The proxy runs on the server itself.** Forward the host to `http://127.0.0.1:30141`.
-Nothing to change.
-
-**The proxy runs as a container, sharing a network.** Best of the three. Loopback inside the
-mica container means nothing to another container, so drop the published port
-entirely. Delete the `ports:` block, then:
-
-```bash
-docker network connect mica <your-proxy-container>
-```
-
-Point the proxy at `http://mica:30141`. Nothing is published, so nothing on the LAN can
-reach the server except through the proxy.
-
-**The proxy reaches the container by the server's own address.** This is the usual
-arrangement if you already point it at other containers through something like
-`192.168.1.20:8089`. Set the bind address and forward the proxy to
-`http://192.168.1.20:30141`:
-
-```
-MICA_BIND=192.168.1.20
-```
-
-Understand the cost before you pick this one. The port is then open to your whole LAN, so
-any device on the network can reach mica directly on port 30141 and pair with it if it has
-a code, going around the proxy and whatever sign in you configured there. Only accept that
-on a network you trust.
-
-Never use `0.0.0.0`, and never plain `30141:30141`. Docker forwards a published port
-before the server's firewall sees it, so the firewall will not contain the mistake.
-
-## Pair a browser
-
-Pairing codes are made on the server. A code lasts five minutes and works once.
-
-```bash
-docker compose exec mica /usr/local/bin/docker-entrypoint.sh pair
-```
-
-Open your address, for example `https://mica.example`. Add a connection using that
-same address, then enter the printed code. The browser stores a device credential.
-Reloading reconnects without a new code.
-
-### On a phone
-
-In `combined` mode the UI is installable, so a phone can keep it on the home screen and
-run it without the browser address bar and toolbar. Use **Add to Home Screen** in Safari,
-or **Install app** in Chrome. Nothing is cached. The icon on the home screen is only a
-way in, so with the server down the app cannot load its own page at all, and you get the
-browser's network error instead of the connection screen.
-
-Pair from the installed app, not before. The credential lives in the browser's local
-storage, and iOS gives a home screen app a storage area of its own. It does not copy
-what Safari had, so the app opens on the connection screen and wants a code of its own.
-That makes a second device record on the server. Chrome on Android shares its storage
-with the installed app, so there a pairing does carry over.
-
-Use your HTTPS address, the same one the browser uses. Chrome only offers to install on a
-secure origin. Safari will add a plain HTTP page to the home screen, but the UI refuses a
-remote `http://` server anyway, so the installed app would have nothing to connect to.
-
-List or revoke devices:
-
-```bash
-docker compose exec mica /usr/local/bin/docker-entrypoint.sh devices list
-docker compose exec mica /usr/local/bin/docker-entrypoint.sh devices revoke <device-id>
-```
-
-Revoking closes that device's connections at once. Forgetting a profile in a browser does
-not revoke the server record, so revoke here as well when you lose a device.
 
 ## Credentials and state
 
@@ -615,8 +646,12 @@ The agent can only work on paths it can see. Mount your projects directory:
 MICA_WORKSPACE=/volume1/code docker compose up -d
 ```
 
-Inside the container that path is `/workspace`. Use container paths in the UI when you
-open a folder, so `/workspace/my-project`, not the server's path.
+Inside the container that path is `/workspace`, or what you set as `MICA_WORKSPACE_MOUNT`, and
+a browser's first session starts there. After that, mica offers the folder you used last. Use
+container paths in the UI when you open a folder, so `/workspace/my-project`, not the server's path.
+
+Work in any other folder that is not on a volume, such as `/home/bun`, is lost when the container is
+recreated, as an update does.
 
 Set `PUID` and `PGID` to the account that owns those files. The entrypoint moves the
 container user onto those ids before the server starts, so new files belong to you. It

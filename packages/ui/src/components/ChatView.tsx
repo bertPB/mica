@@ -174,6 +174,7 @@ type Props = {
 	/** True while an authoritative model mutation is in flight. */
 	modelSwitching: boolean;
 	onLoadModels: () => void;
+	onOpenProviders: () => void;
 	onPickModel: (provider: string, modelId: string, options: ModelPickOptions) => void;
 	composerFocusToken?: number;
 	/** Changes when the reader asks to reply, which folds an open question. */
@@ -480,6 +481,7 @@ export function ChatView({
 	modelLoadState,
 	modelSwitching,
 	onLoadModels,
+	onOpenProviders,
 	onPickModel,
 	branchLabel,
 	composerFocusToken,
@@ -1829,6 +1831,7 @@ export function ChatView({
 						modelLoadState={modelLoadState}
 						modelSwitching={modelSwitching}
 						onLoadModels={onLoadModels}
+						onOpenProviders={onOpenProviders}
 						onPickModel={onPickModel}
 						composerFocusToken={composerFocusToken}
 						restoredDraft={restoredDraft}

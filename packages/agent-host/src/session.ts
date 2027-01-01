@@ -219,6 +219,14 @@ function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
 
+/** Pi ends what it says about a missing provider with its `/login` command and its own doc files. */
+export function withoutLoginHelp(message: string): string {
+	return message.replace(
+		/\s*(?:Use \/login to log into a provider[\s\S]*|Run '\/login [^']*' to re-authenticate\.)$/u,
+		"",
+	);
+}
+
 /** Starts a run without a word to the model, which never sees it. */
 const RESUME_MESSAGE_TYPE = "mica-worktree-resume";
 const watchSettledType = "mica:github-watch-settled";
@@ -315,7 +323,9 @@ function toPiThinkingLevel(
  * means no `any` and no dependency on that parameter.
  */
 function modelRef(model: { provider: string; id: string } | undefined): ModelRef | undefined {
-	return model ? { provider: model.provider, id: model.id } : undefined;
+	// What Pi's agent holds until a provider is signed in. Nobody can pick it, so it is no model.
+	if (!model || model.provider === "unknown") return undefined;
+	return { provider: model.provider, id: model.id };
 }
 
 function commandSource(source: string): SlashCommand["source"] {
@@ -1078,7 +1088,7 @@ export class AgentHostSession {
 				this.#sinkEvent({
 					type: "extension.notice",
 					level: "warning",
-					message: result.modelFallbackMessage,
+					message: withoutLoginHelp(result.modelFallbackMessage),
 				});
 			}
 			const sessionFile = sessionManager.getSessionFile();

@@ -1457,16 +1457,21 @@ export function App({
 		if (dialog !== "devices") return;
 		void loadDevices().catch(() => undefined);
 	}, [dialog, loadDevices]);
+	const [onProviders, setOnProviders] = useState(false);
 	const openSettings = useCallback(() => {
+		setOnProviders(false);
 		if (dialogRef.current !== "settings") setSettingsFramed(window.innerWidth > 760);
 		setDialog("settings");
 	}, [setDialog]);
-	const [onProviders, setOnProviders] = useState(opensOnProviders);
+	const openProviders = useCallback(() => {
+		openSettings();
+		setOnProviders(true);
+	}, [openSettings]);
 	useEffect(() => {
 		if (!opensOnProviders) return;
-		openSettings();
+		openProviders();
 		onOpened?.();
-	}, [opensOnProviders, openSettings, onOpened]);
+	}, [opensOnProviders, openProviders, onOpened]);
 	/*
 	 * Reloaded when the socket comes back, not only when the panel opens.
 	 *
@@ -2364,6 +2369,7 @@ export function App({
 								onFolderChange={loadNewSessionDataStable}
 								models={newSessionModels}
 								modelLoadState={newSessionModelLoadState}
+								onOpenProviders={openProviders}
 								onLoadModelsForDirectory={loadModelsForDirectory}
 								onPickModel={(provider, modelId, options) => {
 									setNewSessionModelPicked(true);
@@ -2455,6 +2461,7 @@ export function App({
 								onDecideProjectTrust={setProjectTrust}
 								models={selectedSessionId ? (models[selectedSessionId] ?? []) : []}
 								onLoadModels={loadModelsStable}
+								onOpenProviders={openProviders}
 								onPickModel={(provider, modelId, options) =>
 									void setModel(provider, modelId, options)
 								}
@@ -2653,10 +2660,7 @@ export function App({
 							}
 							{...(onProviders ? { initialGroup: "Models & providers" } : {})}
 							localServer={localServer}
-							onClose={() => {
-								setDialogState("none");
-								setOnProviders(false);
-							}}
+							onClose={() => setDialogState("none")}
 						/>
 					) : null}
 				</AnimatePresence>

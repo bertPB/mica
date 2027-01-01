@@ -13,6 +13,7 @@ import { formatCount, providerName } from "../../lib/models.ts";
 import { usePhone } from "../../lib/phone.ts";
 import { useSlidingPlate } from "../../lib/plate.ts";
 import { CheckGlyph, SearchGlyph } from "../icons.tsx";
+import { Button } from "../ui/button.tsx";
 import { Popover, type PopoverPlacement } from "../ui/Popover.tsx";
 import { Sheet } from "../ui/Sheet.tsx";
 
@@ -28,6 +29,8 @@ import { Sheet } from "../ui/Sheet.tsx";
  */
 export function ModelEffortPalette({
 	rows,
+	noModels,
+	onOpenProviders,
 	anchorRef,
 	placement,
 	focusFilter,
@@ -36,6 +39,9 @@ export function ModelEffortPalette({
 	onClose,
 }: {
 	rows: readonly EffortPairing[];
+	/** No provider offers any. `rows` can still hold the one the session was on. */
+	noModels: boolean;
+	onOpenProviders: () => void;
 	anchorRef: RefObject<HTMLElement | null>;
 	placement: PopoverPlacement;
 	/** False after a touch open: a focused field would raise a keyboard over the list. */
@@ -145,6 +151,34 @@ export function ModelEffortPalette({
 		setHighlight(0);
 	}
 
+	if (noModels) {
+		const addProvider = (
+			<div className="model-menu__none">
+				<span>No models yet</span>
+				<Button size="sm" onClick={onOpenProviders}>
+					Add provider
+				</Button>
+			</div>
+		);
+		return phone ? (
+			<Sheet open onClose={onClose} title="Model">
+				{addProvider}
+			</Sheet>
+		) : (
+			<Popover
+				open
+				anchorRef={anchorRef}
+				onClose={onClose}
+				placement={placement}
+				className="model-menu"
+			>
+				{addProvider}
+			</Popover>
+		);
+	}
+
+	const noMatch = rows.length > 0 ? <p className="picker__empty">Nothing matches</p> : null;
+
 	if (phone) {
 		return (
 			<Sheet
@@ -196,6 +230,7 @@ export function ModelEffortPalette({
 					/>
 				</label>
 				<div className="model-sheet__list" ref={listRef}>
+					{matches.length === 0 ? noMatch : null}
 					{matches.map((row, index) => (
 						<Fragment key={row.key}>
 							{row.model.provider !== matches[index - 1]?.model.provider ? (
@@ -256,8 +291,7 @@ export function ModelEffortPalette({
 					/>
 				</div>
 				{matches.length === 0 ? (
-					// Says where models come from, and does not offer to add one: it cannot.
-					<p className="picker__empty">No match. Providers are configured in the harness.</p>
+					noMatch
 				) : (
 					<div className="picker__rows" ref={listRef} role="listbox">
 						{matches.map((row, index) => (

@@ -353,8 +353,6 @@ beforeAll(async () => {
 	const authDbPath = deviceAuthDbPath(agentDir);
 	const device = await createTestDevice(authDbPath, "server test");
 	serverCredential = device.credential;
-	const previous = process.env.MICA_TUNNEL_SPIKE;
-	process.env.MICA_TUNNEL_SPIKE = "1";
 	server = await createMicaServer({
 		port: 0,
 		sessionsRoot,
@@ -364,8 +362,6 @@ beforeAll(async () => {
 		authDbPath,
 		log: () => undefined,
 	});
-	if (previous === undefined) delete process.env.MICA_TUNNEL_SPIKE;
-	else process.env.MICA_TUNNEL_SPIKE = previous;
 });
 
 afterAll(async () => {

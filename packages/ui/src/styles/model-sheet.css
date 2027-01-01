@@ -4,6 +4,11 @@
       overflow: hidden;
     }
 
+    .bottom-sheet .model-menu__none {
+      padding: 4px 20px 16px;
+      font-size: var(--type-body);
+    }
+
     .model-sheet__seg {
       flex: none;
       display: grid;

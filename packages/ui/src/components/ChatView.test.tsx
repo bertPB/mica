@@ -51,6 +51,7 @@ function props(overrides: Partial<Parameters<typeof ChatView>[0]> = {}) {
 		modelLoadState: "idle" as const,
 		modelSwitching: false,
 		onLoadModels: () => undefined,
+		onOpenProviders: () => undefined,
 		onPickModel: () => undefined,
 		onSteer: () => undefined,
 		onFollowUp: () => undefined,

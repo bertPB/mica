@@ -46,7 +46,7 @@ import { PendingTurn } from "./TurnRows.tsx";
 
 export type SessionStartViewProps = {
 	experience?: SessionExperience;
-	/** Directory to inspect first. Omitting it starts at the server's home directory. */
+	/** Directory to inspect first. Omitting it starts where the server says. */
 	initialCwd?: string;
 	onListDirectories: (path?: string) => Promise<DirectoryListing>;
 	onListCheckouts: (cwd: string) => Promise<CheckoutListing>;
@@ -100,6 +100,7 @@ export type SessionStartViewProps = {
 	models: ModelInfo[];
 	modelLoadState: ModelLoadState;
 	onLoadModelsForDirectory: (cwd?: string, experience?: SessionExperience) => void | Promise<void>;
+	onOpenProviders: () => void;
 	onPickModel: (provider: string, modelId: string, options: ModelPickOptions) => void;
 	currentModel?: ModelRef;
 	currentThinkingLevel?: ThinkingLevel;
@@ -219,6 +220,7 @@ export function SessionStartView({
 	models,
 	modelLoadState,
 	onLoadModelsForDirectory,
+	onOpenProviders,
 	onPickModel,
 	currentModel,
 	currentThinkingLevel,
@@ -775,6 +777,7 @@ export function SessionStartView({
 						modelLoadState={modelLoadState}
 						modelSwitching={false}
 						onLoadModels={loadModelsForFolder}
+						onOpenProviders={onOpenProviders}
 						onPickModel={onPickModel}
 						currentModel={currentModel}
 						currentThinkingLevel={currentThinkingLevel}

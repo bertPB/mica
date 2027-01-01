@@ -48,6 +48,8 @@ type CommonProps = {
 	modelLoadState: ModelLoadState;
 	modelSwitching: boolean;
 	onLoadModels: () => void;
+	/** Settings, where a provider is added or signed in to. */
+	onOpenProviders: () => void;
 	onPickModel: (provider: string, modelId: string, options: ModelPickOptions) => void;
 	currentModel?: ModelRef;
 	currentThinkingLevel?: ThinkingLevel;

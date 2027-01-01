@@ -373,6 +373,16 @@
     font: 400 var(--type-meta) / 1.4 var(--font-chrome);
   }
 
+  .model-menu__none {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 10px 10px 16px;
+    color: var(--text-muted);
+    font: 400 var(--type-small) / 1.5 var(--font-chrome);
+  }
+
   .model-menu__effort {
     display: flex;
     flex: none;

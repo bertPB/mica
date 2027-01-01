@@ -241,6 +241,10 @@
     font: 400 var(--type-meta) / 1.35 var(--font-chrome);
   }
 
+  .session-composer > .banner {
+    margin-bottom: 10px;
+  }
+
   /* ---- what goes along with the message ---------------------------------- */
 
   .session-composer__skill {

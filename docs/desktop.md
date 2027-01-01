@@ -12,6 +12,8 @@ the two cannot drift apart.
 - A window of its own, with its size and position remembered between runs.
 - Links in a transcript open in your real browser instead of doing nothing.
 - A `mica://pair` link pairs the app with a server.
+- **Open** in the Services pane shows a development server that runs on the mica server in your own browser, at
+  `http://localhost` and the same port, or the next free one. Nothing has to be published for it.
 - On Windows, it can [set up a server on this PC](#a-server-on-this-pc), and let agents
   [work on this PC](#let-agents-work-on-this-pc).
 

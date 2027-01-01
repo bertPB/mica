@@ -166,6 +166,7 @@ describe("Chat and Code spaces", () => {
 				modelLoadState="ready"
 				modelSwitching={false}
 				onLoadModels={() => undefined}
+				onOpenProviders={() => undefined}
 				onPickModel={() => undefined}
 				onSend={() => undefined}
 				onAbort={() => undefined}
@@ -198,6 +199,7 @@ describe("Chat and Code spaces", () => {
 				models={[]}
 				modelLoadState="ready"
 				onLoadModelsForDirectory={() => undefined}
+				onOpenProviders={() => undefined}
 				onPickModel={() => undefined}
 			/>,
 		);

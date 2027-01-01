@@ -57,6 +57,22 @@ export function providerName(provider: string): string {
 		.join(" ");
 }
 
+/**
+ * The provider that has to be signed in before a message can go out: `null` for any at all,
+ * and undefined when none is missing or nobody can tell. `known` is what the server can sign
+ * in to. A provider that a Pi extension registers is not in it, and its models are listed
+ * only once the agent runs.
+ */
+export function missingProvider(
+	models: readonly ModelInfo[],
+	current: string | undefined,
+	known: readonly { id: string }[],
+): string | null | undefined {
+	if (current === undefined) return models.length === 0 ? null : undefined;
+	if (models.some((model) => model.provider === current)) return undefined;
+	return known.some(({ id }) => id === current) ? current : undefined;
+}
+
 /** A stable key for remembering effort choices by provider and model id. */
 export function modelKey(model: Pick<ModelRef, "provider" | "id">): string {
 	return `${model.provider}/${model.id}`;

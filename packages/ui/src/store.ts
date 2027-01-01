@@ -2141,7 +2141,6 @@ export const useStore = create<Store>((set, get) => {
 			sessionEventLog: {},
 			sessionLoadStates: {},
 			subscribedSessionId: null,
-			providerAuth: [],
 			providerAuthLoading: false,
 			providerAuthError: null,
 			providerAuthLogin: null,

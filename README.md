@@ -14,8 +14,14 @@
   <a href="#what-it-does">What it does</a> ·
   <a href="#how-it-fits-together">How it fits together</a> ·
   <a href="#quick-start">Quick start</a> ·
-  <a href="https://github.com/bertPB/mica/releases/latest/download/mica-setup.exe">Download for Windows</a> ·
   <a href="#documentation">Documentation</a>
+</p>
+
+<p align="center">
+  Install the server:
+  <a href="#linux-in-docker">Linux, in Docker</a> ·
+  <a href="#linux-from-source">Linux, from source</a> ·
+  <a href="#the-windows-app">Windows</a>
 </p>
 
 <picture>
@@ -108,8 +114,64 @@ sessions and projects you allowed there. [More on the design](docs/architecture.
 
 ## Quick start
 
-You need an account or API key for a model provider. Then start with the
-[Windows app](#the-windows-app), or [run the server from source](#from-source).
+You work with mica in a browser, on any system, and on a phone or tablet too. The Windows app is an
+extra.
+
+The agents run on the server. Choose where to put it:
+
+| The server runs on | How | You can reach it from |
+| --- | --- | --- |
+| Linux, also a home server or NAS (amd64 or arm64) | [In Docker](#linux-in-docker) | That machine, and other devices over HTTPS |
+| Linux | [From source](#linux-from-source) | The same |
+| A Windows 11 PC | [The Windows app](#the-windows-app) sets it up | That PC only |
+
+**To use mica from your phone or another computer, the server needs an HTTPS address.** That takes a
+[reverse proxy](docs/docker.md#reverse-proxy) in front of it. A server that the Windows app sets up
+can only be reached from that PC.
+
+The server is developed and used on Linux. macOS is untested. You also need an account or API key for
+a model provider. You pay the provider for what the agents use.
+
+### Linux, in Docker
+
+You need git, and Docker with the Compose plugin. If `id -u` shows another number than 1000, put your
+account's ids as `PUID=` and `PGID=` in a file called `.env` in the `mica` folder, before the first
+`docker compose`.
+
+```bash
+git clone https://github.com/bertPB/mica.git
+cd mica
+mkdir -p workspace
+docker compose up -d --build --wait
+docker compose exec mica /usr/local/bin/docker-entrypoint.sh pair
+```
+
+The first build takes several minutes and about 12 GB of disk space. The last command prints a
+pairing code that works once, for five minutes. Open `http://127.0.0.1:30141` on that machine and
+enter it. If the machine has no screen, run
+`ssh -L 30141:127.0.0.1:30141 you@your-server` on another computer and open the same address there.
+
+In **Settings > Models & providers**, add a provider and sign in. Then choose a model and describe
+the work. mica starts in `/workspace`, which is the `workspace` folder you just made. Work in other
+folders of the container is lost when you update. [Docker](docs/docker.md) explains how to use a
+folder you already have, and covers HTTPS, GitHub, backups and updates.
+
+### Linux, from source
+
+You need git and [Bun](https://bun.sh) 1.3.14 or newer. Pi itself is installed along with the other
+dependencies.
+
+```bash
+git clone https://github.com/bertPB/mica.git
+cd mica
+bun install
+bun run build
+bun run start --open
+```
+
+This opens mica at `http://127.0.0.1:30141` and pairs your browser with it. In
+**Settings > Models & providers**, add a provider and sign in. Then choose a folder and a model, and
+describe the work. [Running mica](docs/running.md) covers the commands and pairing another device.
 
 ### The Windows app
 
@@ -145,34 +207,17 @@ read
 [what Microsoft says about it](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions)
 first. The alternative is a server on another machine, with mica in your browser.
 
-### From source
-
-You need [Bun](https://bun.sh) 1.3.14 or newer. Pi itself is installed along with the other
-dependencies. The server is developed and used on Linux. macOS is untested, and on Windows the server
-needs WSL or Docker.
-
-```bash
-git clone https://github.com/bertPB/mica.git
-cd mica
-bun install
-bun run build
-bun run start --open
-```
-
-This opens mica at `http://127.0.0.1:30141` and pairs your browser with it. In
-**Settings > Models & providers**, add a provider and sign in. Then choose a folder and a model, and
-describe the work.
-
 ### Next
 
 Signing in with a Claude account uses Pi's own login, and what you use through it is charged as extra
 usage, not to your Claude plan. What Anthropic
 [supports in other applications](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use)
-is an API key: set `ANTHROPIC_API_KEY` when you start the server from source or in Docker.
+is an API key: set `ANTHROPIC_API_KEY` when you start the server from source, or
+[in a `.env` file](docs/docker.md#credentials-and-state) for Docker.
 
 From here you can:
 
-- [run it in Docker](docs/docker.md) on a server or NAS, and reach it from your phone;
+- [put mica on your phone's home screen](docs/docker.md#on-a-phone);
 - [build the desktop app](docs/desktop.md) for macOS, Linux or Windows;
 - [install `mica-runner`](docs/desktop.md#mica-runner-a-pc-without-the-app) on a Windows PC without
   the app;

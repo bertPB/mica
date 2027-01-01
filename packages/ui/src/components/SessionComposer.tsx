@@ -30,8 +30,10 @@ import {
 	effortHistoryByModel,
 	effortLevels,
 	isModelVisible,
+	missingProvider,
 	modelDisplayName,
 	modelKey,
+	providerName,
 	resolveModelEffort,
 	tooSmallReason,
 } from "../lib/models.ts";
@@ -78,6 +80,8 @@ import {
 	selectablePositions as getSelectablePositions,
 	highlightedRowIndex,
 } from "./session-composer/types.ts";
+import { Banner } from "./ui/Banner.tsx";
+import { Button } from "./ui/button.tsx";
 import { Sheet, SheetRow } from "./ui/Sheet.tsx";
 import { Tooltip } from "./ui/Tooltip.tsx";
 import { WorktreeManagerDialog } from "./WorktreeManagerDialog.tsx";
@@ -410,7 +414,27 @@ export function SessionComposer(props: ComposerProps) {
 
 	const blocked = sendBlocked(attachments);
 	const actionable = (hasContent(draft, attachments) || selectedSkill !== null) && !blocked;
-	const startDisabled = newProps?.startDisabled === true;
+	const knownProviders = useStore((state) => state.providerAuth);
+	const connected = useStore((state) => state.status === "open");
+	const provider = props.currentModel?.provider;
+	const modelsKnown = props.modelLoadState === "ready" || props.modelLoadState === "refreshing";
+	const missingNow = missingProvider(props.models, provider, knownProviders);
+	const [missingBefore, setMissingBefore] = useState(modelsKnown ? missingNow : undefined);
+	if (modelsKnown && missingBefore !== missingNow) setMissingBefore(missingNow);
+	// A new session reads the list again for every folder; the notice must not blink meanwhile.
+	const reloading = isNew && props.modelLoadState === "loading";
+	const missing = modelsKnown ? missingNow : reloading ? missingBefore : undefined;
+	const noModels = missing !== undefined && props.models.length === 0;
+	const needsKnownProviders =
+		connected &&
+		modelsKnown &&
+		knownProviders.length === 0 &&
+		provider !== undefined &&
+		!props.models.some((model) => model.provider === provider);
+	useEffect(() => {
+		if (needsKnownProviders) void useStore.getState().loadProviderAuth();
+	}, [needsKnownProviders]);
+	const startDisabled = newProps?.startDisabled === true || (isNew && missing === null);
 
 	const submit = async (submitMode: "send" | "steer" | "followUp" = "send"): Promise<void> => {
 		if (!actionable || pending || startDisabled) return;
@@ -1104,6 +1128,20 @@ export function SessionComposer(props: ComposerProps) {
 					}
 				/>
 			</PickerMenu>
+			{missing !== undefined ? (
+				<Banner
+					mark="blocked"
+					action={
+						<Button size="sm" onClick={props.onOpenProviders}>
+							{noModels ? "Add provider" : "Sign in"}
+						</Button>
+					}
+				>
+					{missing === null || noModels
+						? "No model provider is signed in"
+						: `${providerName(missing)} is not signed in`}
+				</Banner>
+			) : null}
 			{phone && steering ? <div className="session-composer__steer">{steer}</div> : null}
 			<div
 				className="session-composer__card"
@@ -1344,6 +1382,11 @@ export function SessionComposer(props: ComposerProps) {
 			{effortPalette ? (
 				<ModelEffortPalette
 					rows={pairings}
+					noModels={noModels}
+					onOpenProviders={() => {
+						setEffortPalette(null);
+						props.onOpenProviders();
+					}}
 					anchorRef={modelRef}
 					placement={docked ? "top-end" : "bottom-end"}
 					focusFilter={!effortPalette.touch}

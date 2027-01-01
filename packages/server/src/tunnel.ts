@@ -40,7 +40,6 @@ export type TunnelSocketData = { tunnel: Connection };
 export class PreviewTunnel {
 	private readonly connections = new Set<Connection>();
 	private stopped = false;
-	private readonly enabled = process.env.MICA_TUNNEL_SPIKE === "1";
 
 	constructor(
 		private readonly auth: DeviceAuthStore,
@@ -62,7 +61,7 @@ export class PreviewTunnel {
 		request: Request,
 		upgrade: (data: TunnelSocketData) => boolean,
 	): Promise<Response | undefined> {
-		if (!this.enabled || this.stopped) return new Response("not found", { status: 404 });
+		if (this.stopped) return new Response("server is stopping", { status: 503 });
 		if (!checkOrigin(request.headers, { allowed: this.allowedOrigins }).ok) {
 			console.warn("[preview-tunnel] rejected: origin not allowed");
 			return new Response("forbidden", { status: 403 });

@@ -173,7 +173,7 @@ function ProviderRow({
 						<input
 							value={login.input}
 							onChange={(event) => setProviderAuthLoginInput(event.target.value)}
-							placeholder={login.prompt?.placeholder ?? "Paste redirect URL or code"}
+							placeholder={login.prompt ? login.prompt.placeholder : "Paste redirect URL or code"}
 							disabled={login.busy || login.flowId === "starting" || login.flowId === "failed"}
 						/>
 					</label>
@@ -225,6 +225,15 @@ export function ProvidersSettingsSection({
 				provider.disabledAccounts.length > 0,
 		)
 		.sort((a, b) => Number(b.accounts.length > 0) - Number(a.accounts.length > 0));
+	const [knownCount, setKnownCount] = useState(known.length);
+	if (known.length !== knownCount) {
+		setKnownCount(known.length);
+		// The provider just signed in to is listed above now, so the search for it is done.
+		if (known.length > knownCount) {
+			setAdding(false);
+			setQuery("");
+		}
+	}
 	const candidates = providers.filter(
 		(provider) => !known.includes(provider) && matchesProviderQuery(provider, query),
 	);

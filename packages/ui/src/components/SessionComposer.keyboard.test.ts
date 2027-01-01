@@ -89,7 +89,7 @@ for (const shortcut of [
 								folderError: null,
 								branchLoading: false,
 								branchError: null,
-								models: [],
+								models: [{ provider: "p", id: "alpha", thinkingLevels: [] }],
 								modelLoadState: "ready",
 								modelSwitching: false,
 								onLoadModels: noop,

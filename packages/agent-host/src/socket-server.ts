@@ -8,6 +8,7 @@ import {
 } from "./admission.ts";
 import { FrameCodecError, FrameDecoder, FrameWriter } from "./codec.ts";
 import type { HostRuntime } from "./host.ts";
+import { withoutLoginHelp } from "./session.ts";
 import {
 	type Command,
 	type ErrorResponse,
@@ -193,7 +194,7 @@ function errorResponse(id: string, error: unknown, code: HostErrorCode): ErrorRe
 
 function commandErrorResponse(id: string, error: unknown): ErrorResponse {
 	const code = error instanceof HostSessionError ? error.code : "internal";
-	return errorResponse(id, error, code);
+	return errorResponse(id, withoutLoginHelp(errorMessage(error)), code);
 }
 
 function getErrorCode(error: unknown): string | undefined {

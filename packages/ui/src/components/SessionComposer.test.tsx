@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import type { ModelInfo } from "@mica/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
+import { missingProvider } from "../lib/models.ts";
 import { emptyTimeline } from "../lib/timeline.ts";
 import { SessionComposer } from "./SessionComposer.tsx";
+
+const MODEL: ModelInfo = { provider: "openai", id: "gpt", thinkingLevels: [] };
 
 function sendMarkup(pending = false, planMode?: "none" | "plan"): string {
 	return renderToStaticMarkup(
@@ -15,17 +19,18 @@ function sendMarkup(pending = false, planMode?: "none" | "plan"): string {
 			onAbort={() => undefined}
 			onSteer={() => undefined}
 			onFollowUp={() => undefined}
-			models={[]}
+			models={[MODEL]}
 			modelLoadState="ready"
 			modelSwitching={false}
 			onLoadModels={() => undefined}
+			onOpenProviders={() => undefined}
 			onPickModel={() => undefined}
 			{...(planMode !== undefined ? { planMode, onTogglePlanMode: () => undefined } : {})}
 		/>,
 	);
 }
 
-function startMarkup(): string {
+function startMarkup(modelLoadState: "loading" | "ready" = "ready"): string {
 	return renderToStaticMarkup(
 		<SessionComposer
 			mode="new"
@@ -48,13 +53,33 @@ function startMarkup(): string {
 			branchLoading={false}
 			branchError={null}
 			models={[]}
-			modelLoadState="ready"
+			modelLoadState={modelLoadState}
 			modelSwitching={false}
 			onLoadModels={() => undefined}
+			onOpenProviders={() => undefined}
 			onPickModel={() => undefined}
 		/>,
 	);
 }
+
+describe("SessionComposer without a provider", () => {
+	test("leads a new session to the providers once the list is known to be empty", () => {
+		expect(startMarkup("loading")).not.toContain("Add provider");
+		expect(startMarkup()).toContain("Add provider");
+	});
+
+	test("misses a provider only when the server could have it signed in", () => {
+		const known = [{ id: "openai" }, { id: "deepseek" }];
+		expect(missingProvider([], undefined, known)).toBeNull();
+		expect(missingProvider([], "deepseek", known)).toBe("deepseek");
+		expect(missingProvider([MODEL], "deepseek", known)).toBe("deepseek");
+		expect(missingProvider([MODEL], "openai", known)).toBeUndefined();
+		expect(missingProvider([MODEL], undefined, known)).toBeUndefined();
+		// Registered by a Pi extension, which the server does not load.
+		expect(missingProvider([], "acme", known)).toBeUndefined();
+		expect(missingProvider([MODEL], "acme", known)).toBeUndefined();
+	});
+});
 
 describe("SessionComposer action icons", () => {
 	test("renders send and start as labelled SVG controls without text glyphs", () => {

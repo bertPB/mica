@@ -1399,7 +1399,9 @@ export class SessionStore {
 	}
 
 	/**
-	 * List the subdirectories of a path, for choosing a working directory.
+	 * List the subdirectories of a path, for choosing a working directory. Without one,
+	 * the workspace docker-compose.yml mounts, or else the home directory. In the container
+	 * the home directory is not on a volume, so work in it is lost when that is recreated.
 	 *
 	 * Directories only — file contents are never exposed. Hidden entries are skipped
 	 * apart from nothing special-cased, since a dotfile directory is rarely a
@@ -1411,7 +1413,15 @@ export class SessionStore {
 	 * the server's cwd happens to be.
 	 */
 	async listDirectories(path?: string): Promise<DirectoryListing> {
-		const target = path && path.length > 0 ? path : homedir();
+		const workspace = process.env.MICA_WORKSPACE_MOUNT;
+		if (!path && workspace) {
+			try {
+				return await this.listDirectories(workspace);
+			} catch {
+				// Missing or unreadable: a new session still needs somewhere to start.
+			}
+		}
+		const target = path || homedir();
 		if (!isAbsolute(target)) {
 			throw new MicaError("invalid_request", "directory path must be absolute");
 		}
